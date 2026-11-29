@@ -35,6 +35,10 @@ type Props = {
   alternative?: Departure | null;
   /** Raden fälldes ut. */
   onOpen?: (item: Departure) => void;
+  /** Styrd utfällning: tavlan håller reda på vilken rad som är öppen, så att bara en är det åt gången. */
+  open?: boolean;
+  /** Tryck på raden när utfällningen styrs utifrån. Knappen skickas med så att tavlan kan hålla raden still. */
+  onToggle?: (item: Departure, button: HTMLButtonElement) => void;
   /** Dela avgången (text och länk till tavlan). */
   onShare?: (item: Departure) => Promise<ShareResult>;
   /** Filtret Tåg: fjärr- och regionaltåg med klockslaget stort, som på biljetten. */
@@ -90,8 +94,12 @@ export default function DepartureRow({
   boardName = '',
   transferNote = null,
   usuallyLate = '',
+  open: openProp,
+  onToggle,
 }: Props) {
-  const [open, setOpen] = useState(false);
+  const [openLocal, setOpenLocal] = useState(false);
+  const controlled = openProp !== undefined;
+  const open = controlled ? openProp : openLocal;
   const [shareNote, setShareNote] = useState<'' | 'copied' | 'failed'>('');
   const { lang, t } = useLang();
   const line = lineLabel(item.line, lang);
@@ -260,9 +268,10 @@ export default function DepartureRow({
         className="press"
         aria-expanded={open}
         aria-label={ariaLabel}
-        onClick={() => {
+        onClick={(e) => {
           if (!open) onOpen?.(item);
-          setOpen((v) => !v);
+          if (controlled) onToggle?.(item, e.currentTarget);
+          else setOpenLocal((v) => !v);
         }}
         style={{
           width: '100%',
