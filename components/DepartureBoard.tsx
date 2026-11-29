@@ -919,6 +919,18 @@ export default function DepartureBoard({
       )}
       {departures.length === 0 && mode === 'all' ? fallback : null}
 
+      {stopId.startsWith('uf:') ? (
+        <p style={{ fontSize: 'var(--fs-2)', color: colors.textDim, margin: '12px 0 0 0' }}>
+          {t(
+            'Tiderna är svensk tid. I Finland och på Åland är klockan en timme mer. Tiden är rederiets senaste besked till hamnen, inte tidtabellen. Var i god tid, rederiet stänger incheckningen före avgång. ',
+            'Times are Swedish time. Finland and Åland are one hour ahead. The time is the latest estimate the shipping line gave the port, not the timetable. Be early, check-in closes before departure. '
+          )}
+          <a href="https://www.digitraffic.fi" target="_blank" rel="noopener noreferrer" className="tap-44" style={{ color: colors.textDim }}>
+            {t('Källa: Fintraffic / digitraffic.fi, licens CC 4.0 BY', 'Source: Fintraffic / digitraffic.fi, licence CC 4.0 BY')}
+          </a>
+        </p>
+      ) : null}
+
       <p style={{ fontSize: 'var(--fs-2)', color: colors.textFaint, margin: '12px 0 0 0' }}>
         {t('Trafikdata från', 'Traffic data from')}{' '}
         <a

@@ -8,6 +8,7 @@ import { mergeSameTrains, missingTrains, trainJourney } from '../../lib/trains.m
 import { applyGps, tripJourney, uniqueAlerts } from '../../lib/trips.mjs';
 import { locateOnRoute, vehiclePositions } from '../../lib/gtfsrt.mjs';
 import { FERRY_PREFIX, ferryBoard, ferryHarbors, searchFerryHarbors } from '../../lib/ferries.mjs';
+import { DIGITRAFFIC_PORT_CALLS, DIGITRAFFIC_VISITS, SEA_PREFIX, normalizeCalls, seaBoard, seaPortByLocode, searchSeaPorts } from '../../lib/seaFerries.mjs';
 import { stopsAfter } from '../../lib/transferMatch.mjs';
 import { pickSearchHits, rankSearchHits } from '../../lib/searchHits.mjs';
 import { destinationCandidates, longFirstWalk, mapTrips, mergeStarts, minusMinutes, nameEnds, pickDestination, withStartWalk } from '../../lib/plan.mjs';
@@ -1656,12 +1657,65 @@ async function fetchFerryHarbors(trafikverketKey, context) {
 
 /** Sökträffarna plus vägfärjornas färjelägen. Färjorna får aldrig stoppa sökningen. */
 async function withFerryHits(stops, q, keys, context) {
+  // Utlandsfärjornas hamnar i Finland och på Åland (Digitraffic) behöver ingen nyckel.
+  const sea = searchSeaPorts(q, 2);
   try {
     const hits = searchFerryHarbors(await fetchFerryHarbors(keys.trafikverket, context), q, 2);
-    return hits.length ? [...stops, ...hits] : stops;
+    const all = [...hits, ...sea];
+    return all.length ? [...stops, ...all] : stops;
   } catch {
-    return stops;
+    return sea.length ? [...stops, ...sea] : stops;
   }
+}
+
+/** Digitraffic ber om en Digitraffic-User-rubrik och kräver gzip. Svaren cachas hos dem ungefär en minut. */
+const DIGITRAFFIC_HEADERS = { 'Digitraffic-User': 'alltiditid.se/1.0', 'Accept-Encoding': 'gzip', Accept: 'application/json' };
+const SEA_CACHE_SECONDS = 120;
+const SEA_STALE_SECONDS = 6 * 60 * 60;
+
+/** Anlöpen för en finsk hamn: v1 så länge den har data (till 1.1.2027), annars v2. */
+async function fetchPortCalls(locode) {
+  let v1Error = null;
+  try {
+    const res = await upstreamFetch(`${DIGITRAFFIC_PORT_CALLS}?locode=${locode}`, { headers: DIGITRAFFIC_HEADERS });
+    if (res.ok) {
+      const data = await res.json();
+      const calls = normalizeCalls(data);
+      const fresh = calls.some((c) => Date.parse(c.etd || c.eta) > Date.now() - 6 * 60 * 60 * 1000);
+      if (fresh) return data;
+    } else v1Error = new Error(String(res.status));
+  } catch (err) {
+    v1Error = err;
+  }
+  const res = await upstreamFetch(`${DIGITRAFFIC_VISITS}?portOfCall=${locode}`, { headers: DIGITRAFFIC_HEADERS });
+  if (!res.ok) throw v1Error || new Error(String(res.status));
+  return await res.json();
+}
+
+/** Tavlan för en hamn i Finland eller på Åland (id "uf:<LOCODE>"), från Digitraffic. */
+async function handleSeaBoard(url, context) {
+  const port = seaPortByLocode(String(url.searchParams.get('stopId') || '').slice(SEA_PREFIX.length));
+  const direction = url.searchParams.get('direction') === 'arrivals' ? 'arrivals' : 'departures';
+  const mode = url.searchParams.get('mode') || 'all';
+  if (!port) return jsonResponse({ error: 'Okänd hamn.' }, 400);
+  if (mode !== 'all' && mode !== 'ferry') {
+    return jsonResponse({ departures: [], source: 'digitraffic' }, 200, { 'Cache-Control': 'public, max-age=60' });
+  }
+  const freshKey = cacheKeyFor('farja-utland', port.locode, direction);
+  const staleKey = cacheKeyFor('farja-utland-sparad', port.locode, direction);
+  const fresh = await cacheGet(freshKey);
+  if (fresh) return fresh;
+  let data;
+  try {
+    data = await fetchPortCalls(port.locode);
+  } catch {
+    return staleOr(staleKey, { error: 'Kunde inte hämta färjorna från Digitraffic just nu.' }, 502);
+  }
+  const body = { departures: seaBoard(data, port.locode, direction, Date.now(), swedishDateTime), source: 'digitraffic' };
+  const response = jsonResponse(body, 200, { 'Cache-Control': `public, max-age=${SEA_CACHE_SECONDS}` });
+  await cachePut(freshKey, response.clone(), context);
+  await cachePut(staleKey, jsonResponse(body, 200, { 'Cache-Control': `public, max-age=${SEA_STALE_SECONDS}` }), context);
+  return response;
 }
 
 /** Tavlan för ett färjeläge (id "fv:<hamn>"): avgångarna de närmaste timmarna. */
@@ -3030,6 +3084,8 @@ async function handleBoard(url, keys, context) {
   const stopParam = url.searchParams.get('stopId') || '740000001';
   // Vägfärjornas färjelägen har egen källa (Trafikverket).
   if (stopParam.startsWith(FERRY_PREFIX)) return await handleFerryBoard(url, keys);
+  // Utlandsfärjornas hamnar i Finland och på Åland har egen källa (Digitraffic).
+  if (stopParam.startsWith(SEA_PREFIX)) return await handleSeaBoard(url, context);
   const clientStopName = url.searchParams.get('stopName') || '';
   const mode = url.searchParams.get('mode') || 'all';
   const direction = url.searchParams.get('direction') === 'arrivals' ? 'arrivals' : 'departures';
@@ -4385,6 +4441,8 @@ async function route(context) {
     if (action === 'rain') return await handleRain(url, context);
     if (action === 'drive') return await handleDrive(request, env, context);
     if (action === 'ferryroad') return await handleFerryRoad(url, env, context);
+    // Utlandsfärjornas hamnar (Digitraffic) kräver ingen nyckel, så de fungerar även i förhandsversioner.
+    if (action === 'board' && String(url.searchParams.get('stopId') || '').startsWith(SEA_PREFIX)) return await handleSeaBoard(url, context);
   } catch {
     return jsonResponse({ error: 'Ett fel uppstod vid hämtning av flygdata.' }, 500);
   }
