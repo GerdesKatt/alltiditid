@@ -81,7 +81,7 @@ export async function onRequest(context) {
 
   const what = stop.arrivals ? 'Ankomster' : 'Avgångar';
   const title = `${stop.name} – ${what.toLowerCase()} i realtid | alltid i tid`;
-  const description = `${what} från ${stop.name} i realtid, med förseningar och störningar. Utan reklam, utan konto.`;
+  const description = `${what} från ${stop.name} i realtid, med förseningar och störningar.`;
   const shareUrl = `${SITE}/?h=${encodeURIComponent(stop.id)}&n=${encodeURIComponent(stop.name)}${
     stop.arrivals ? '&visa=ankomster' : ''
   }`;

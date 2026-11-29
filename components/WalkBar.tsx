@@ -21,7 +21,7 @@ const PACES: { key: WalkPace; sv: string; en: string }[] = [
 ];
 
 const smallButton = {
-  minHeight: '36px',
+  minHeight: '44px',
   padding: '0 10px',
   borderRadius: 'var(--radius-control)',
   border: `1px solid ${colors.borderStrong}`,

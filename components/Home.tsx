@@ -292,6 +292,8 @@ export default function Home({ stops, ready = true, now, onOpenStop, onOpenTrain
 
   return (
     <div>
+      {/* Rubriknavigering med skärmläsare börjar här. Syns inte: ordmärket står redan överst. */}
+      <h1 className="sr-only">{t('Avgångar i realtid', 'Departures in real time')}</h1>
       {ready && fresh ? (
         <section aria-label={t('Om appen', 'About the app')} style={{ margin: '0 0 16px' }}>
           <p style={{ margin: 0, fontWeight: 700, fontSize: 'var(--fs-5)', lineHeight: 1.25, color: colors.text }}>
@@ -354,7 +356,7 @@ export default function Home({ stops, ready = true, now, onOpenStop, onOpenTrain
                       type="button"
                       onClick={() => onForget?.(s.id)}
                       aria-label={t(`Ta bort ${s.name}`, `Remove ${s.name}`)}
-                      style={{ minHeight: '40px', padding: '0 14px', border: `1px solid ${colors.text}`, borderRadius: 0, background: 'transparent', color: colors.text, fontWeight: 700, fontSize: 'var(--fs-2)', cursor: 'pointer' }}
+                      style={{ minHeight: '44px', padding: '0 14px', border: `1px solid ${colors.text}`, borderRadius: 0, background: 'transparent', color: colors.text, fontWeight: 700, fontSize: 'var(--fs-2)', cursor: 'pointer' }}
                     >
                       {t('Ta bort', 'Remove')}
                     </button>

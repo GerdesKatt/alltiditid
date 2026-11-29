@@ -49,7 +49,7 @@ export default function AirportAbout({ airport, pages }: { airport: AirportPage;
           <li key={p.iata}>
             <a
               href={`/flyg/${p.slug}`}
-              style={{ display: 'inline-flex', alignItems: 'center', minHeight: '44px', color: colors.text, fontWeight: 600, fontSize: 'var(--fs-3)' }}
+              style={{ display: 'inline-flex', alignItems: 'center', minHeight: '44px', color: colors.text, fontWeight: 700, fontSize: 'var(--fs-3)' }}
             >
               {p.short === 'Malmö' ? p.name : p.short}
             </a>

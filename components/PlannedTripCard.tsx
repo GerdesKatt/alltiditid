@@ -275,7 +275,6 @@ export default function PlannedTripCard({ planned, now, onRemove, onUpdate }: Pr
       </div>
 
       <div
-        aria-live="polite"
         style={{
           marginTop: '6px',
           fontFamily: fonts.display,
@@ -461,7 +460,7 @@ export function shortPlace(name: string): string {
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 const chip = (on: boolean): React.CSSProperties => ({
-  minHeight: '36px',
+  minHeight: '44px',
   padding: '0 10px',
   border: `1px solid ${on ? colors.text : colors.borderStrong}`,
   background: 'none',

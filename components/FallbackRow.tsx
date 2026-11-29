@@ -18,7 +18,7 @@ type Props = {
 const linkButton = {
   display: 'inline-flex',
   alignItems: 'center',
-  minHeight: '40px',
+  minHeight: '44px',
   padding: '0 12px',
   borderRadius: 'var(--radius-control)',
   border: `1px solid ${colors.borderStrong}`,

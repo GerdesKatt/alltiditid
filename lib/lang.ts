@@ -123,7 +123,7 @@ export function trainPosition(text: string, lang: Lang): string {
     .replace(/^Har inte avgått från (.+) än$/, 'Has not left $1 yet')
     .replace(/, nästa /, ', next ')
     .replace(/ · enligt tidtabell$/, ' · scheduled')
-    .replace(/ · (\d+) min sen$/, ' · $1 min late')
+    .replace(/ · (?:\+(\d+) min|(\d+) min sen)$/, (_m, a, b) => ` · ${a || b} min late`)
     .replace(/ · (\d+) min tidig$/, ' · $1 min early')
     .replace(/ · i tid$/, ' · on time');
 }

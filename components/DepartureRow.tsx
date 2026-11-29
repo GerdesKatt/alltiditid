@@ -242,7 +242,8 @@ export default function DepartureRow({
   return (
     <div
       // Fick nyss en senare tid: raden lyser kort i signalton när den glider till sin nya plats (del 2, idé 4).
-      className={item.justLater ? 'row-later' : undefined}
+      // Rader man inte hinner till tonas med färg, inte opacitet: texten håller 4,5:1 (granskningen 29 nov, punkt 10).
+      className={[item.justLater ? 'row-later' : '', unreachable && !open ? 'row-unreachable' : ''].filter(Boolean).join(' ') || undefined}
       style={{
         // Raderna glider till sin nya plats när listan ändras (View Transitions, lib/motion.ts).
         viewTransitionName: `dep-${item.id.replace(/[^a-zA-Z0-9_-]/g, '_')}`,
@@ -252,7 +253,6 @@ export default function DepartureRow({
         backgroundColor: isSelectedTrip ? colors.selectedRowBg : colors.surface,
         borderBottom: `1px solid ${colors.border}`,
         boxShadow: isSelectedTrip ? `inset 4px 0 0 ${colors.accent}` : 'none',
-        opacity: unreachable && !open ? 0.5 : 1,
       }}
     >
       <button
@@ -372,6 +372,10 @@ export default function DepartureRow({
               >
                 {transferNote.text}
               </span>
+            ) : null}
+            {unreachable && !walk ? (
+              // Skälet till att raden är nedtonad står med ord.
+              <span style={{ fontWeight: 700 }}>{t('Hinner inte', "Won't make it")} · </span>
             ) : null}
             {subline}
           </span>
@@ -613,7 +617,7 @@ export default function DepartureRow({
               href={compensationLink(item.operator, item.line).url}
               target="_blank"
               rel="noopener noreferrer"
-              style={{ fontSize: 'var(--fs-2)', fontWeight: 700, color: colors.amber }}
+              style={{ display: 'inline-flex', alignItems: 'center', minHeight: '44px', fontSize: 'var(--fs-2)', fontWeight: 700, color: colors.amber }}
             >
               {compensationLink(item.operator, item.line).name
                 ? t(

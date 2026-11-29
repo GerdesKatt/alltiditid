@@ -38,6 +38,7 @@ import { markTrackChanges } from '../lib/trackChanges.mjs';
 import { matchConnection } from '../lib/transferMatch.mjs';
 import { groupKey, isAlarmDelay, parseLocal } from '../lib/lineFormat';
 import JourneyPlan from './JourneyPlan';
+import { listKey } from '../lib/listKeys';
 import PlaceSuggest, { type ChosenPlace } from './PlaceSuggest';
 import PlannedTripCard from './PlannedTripCard';
 import { isNear, loadPlannedTrip, storePlannedTrip, type PlannedTrip } from '../lib/plannedTrip';
@@ -912,10 +913,16 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
   useEffect(() => {
     if (!restored) return;
     const onBoard = screen === 'board' && hasStop && selectedStop.name;
-    document.title = onBoard
-      ? `${selectedStop.name} – ${t('avgångar i realtid', 'departures in real time')} | alltid i tid`
-      : t('alltid i tid – avgångar och ankomster i realtid', 'alltid i tid – departures and arrivals in real time');
-  }, [restored, screen, hasStop, selectedStop.name, t]);
+    // Varje flik har sitt eget namn, så att skärmläsare och flikraden i webbläsaren säger var man är.
+    document.title =
+      tab === 'resa'
+        ? `${t('Min resa', 'My trip')} | alltid i tid`
+        : tab === 'flyg'
+        ? `${t('Flyg', 'Flights')} | alltid i tid`
+        : onBoard
+        ? `${selectedStop.name} – ${t('avgångar i realtid', 'departures in real time')} | alltid i tid`
+        : t('alltid i tid – avgångar och ankomster i realtid', 'alltid i tid – departures and arrivals in real time');
+  }, [restored, screen, tab, hasStop, selectedStop.name, t]);
 
   // Din avgång utan att något är sparat: linjen du brukar ta, annars nästa avgång du hinner.
   // Svaret på "när går min?" står då alltid överst, utan ett enda tryck.
@@ -979,11 +986,12 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
 
   return (
     <div id="alltiditid-app" className="app-shell" style={{ maxWidth: '860px', margin: '0 auto' }}>
-      <a href="#avgangstavla" className="skip-link">
-        {t('Hoppa till avgångar', 'Skip to departures')}
+      {/* Målet finns på alla flikar, även Hem (granskningen 29 nov, punkt 13). */}
+      <a href="#innehall" className="skip-link">
+        {t('Hoppa till innehållet', 'Skip to content')}
       </a>
       <Header onContactClick={() => setActiveInfoTab('contact')} onHome={goHome} />
-      <main id="innehall">
+      <main id="innehall" tabIndex={-1} style={{ outline: 'none' }}>
       <ModeTabs
         active={tab === 'resa' ? 'resa' : tab === 'flyg' ? 'flyg' : 'trafik'}
         onChange={onMenu}
@@ -1029,6 +1037,7 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
                     setSuggestOpen(true);
                   }}
                   onKeyDown={(e) => {
+                    if (listKey(e, 'vart-ska-du-lista')) return;
                     // Sök på tangentbordet startar resesökningen.
                     if (e.key === 'Escape') setSuggestOpen(false);
                     if (e.key === 'Enter') {

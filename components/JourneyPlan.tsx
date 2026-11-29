@@ -8,6 +8,7 @@ import { track } from '../lib/track';
 import type { TransportMode } from '../lib/types';
 import { startAlternative } from '../lib/plan.mjs';
 import { dayLabel, type StartAlt, type PlanLeg, type PlanPoint, type PlanTrip } from '../lib/plannedTrip';
+import { listKey } from '../lib/listKeys';
 import PlaceSuggest, { placeDetail, type ChosenPlace } from './PlaceSuggest';
 import { stockholmDay } from '../lib/sweTime.mjs';
 import { spotName } from '../lib/stopText';
@@ -376,7 +377,7 @@ export default function JourneyPlan({ goal, place, onPlace, fromId, fromName, st
 
   const tomorrow = isoDay(new Date(Date.now() + 86_400_000));
   const chip = (on: boolean): React.CSSProperties => ({
-    minHeight: '40px',
+    minHeight: '44px',
     padding: '0 12px',
     border: `1px solid ${on ? colors.text : colors.borderStrong}`,
     backgroundColor: on ? colors.accentStrong : 'transparent',
@@ -483,6 +484,7 @@ export default function JourneyPlan({ goal, place, onPlace, fromId, fromName, st
               onFocus={() => setFromOpen(true)}
               onBlur={() => setFromOpen(false)}
               onKeyDown={(e) => {
+                if (listKey(e, 'fran-plats-lista')) return;
                 if (e.key === 'Escape') setFromOpen(false);
                 if (e.key === 'Enter') {
                   e.preventDefault();
@@ -567,7 +569,7 @@ export default function JourneyPlan({ goal, place, onPlace, fromId, fromName, st
                 }}
                 style={{
                   flexShrink: 0,
-                  minHeight: '32px',
+                  minHeight: '44px',
                   marginTop: '-8px',
                   padding: 0,
                   border: 'none',
@@ -607,7 +609,7 @@ export default function JourneyPlan({ goal, place, onPlace, fromId, fromName, st
                         type="button"
                         onClick={() => onPlace(a)}
                         title={placeDetail(a, lang)}
-                        style={{ ...chip(false), minHeight: '36px', fontWeight: 700 }}
+                        style={{ ...chip(false), minHeight: '44px', fontWeight: 700 }}
                       >
                         {a.name}
                       </button>

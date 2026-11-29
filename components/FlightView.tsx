@@ -218,14 +218,14 @@ export default function FlightView({ initialAirport }: Props) {
         })}
       </div>
 
-      {/* Samma överrad som tavlan: "Avgångar · 11:52 · var 10:e min". */}
+      {/* Samma överrad som tavlan: "Avgångar · 11:52 · var 10 min". */}
       <span style={{ ...labelStyle, display: 'block', marginBottom: '4px' }}>
         {arrivals ? t('Ankomster', 'Arrivals') : t('Avgångar', 'Departures')}
         {updatedAt ? (
           <span style={{ color: stale ? colors.amber : undefined, letterSpacing: '0.04em' }}>
             {' · '}
             {stale ? `${t('senast hämtad', 'last fetched')} ` : ''}
-            {clock(updatedAt)} · {t('var 10:e min', 'every 10 min')}
+            {clock(updatedAt)} · {t('var 10 min', 'every 10 min')}
           </span>
         ) : null}
       </span>
@@ -275,6 +275,7 @@ export default function FlightView({ initialAirport }: Props) {
               width: '100%',
               alignItems: 'center',
               gap: '8px',
+              minHeight: '44px',
               padding: 0,
               border: 'none',
               background: 'transparent',
@@ -496,7 +497,7 @@ function FlightRow({
     for (const n of timed) if (n !== keep) notes.splice(notes.indexOf(n), 1);
   }
   // "Gate stängd" står redan i rutan ovanför.
-  if (stage === 'closed') for (const n of [...notes]) if (/^gate stängd\.?$/i.test(n)) notes.splice(notes.indexOf(n), 1);
+  if (stage === 'closed') for (const n of [...notes]) if (/^(gate(n)?\s+(är\s+)?stäng|gate\s+clos)/i.test(n)) notes.splice(notes.indexOf(n), 1);
   // Säkerhetskontrollen per terminal: "Terminal 5F: 5 min · FastTrack 0 min".
   const queueText = [...new Set(queues.map((q) => q.name))]
     .map((name) => {

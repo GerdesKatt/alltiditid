@@ -20,6 +20,10 @@ export default function MyFlightCard({ saved, now, onRemove }: { saved: MyFlight
   const [flight, setFlight] = useState<Flight | null>(null);
   const [missing, setMissing] = useState(false);
   const [queues, setQueues] = useState<SecurityQueue[]>([]);
+  // Kötiden hämtas efter flyget. Tills den är här räknas ingen fast tid, annars larmar kortet
+  // "Tidigare än nyss" om sin egen första gissning.
+  const [queuesSettled, setQueuesSettled] = useState(false);
+  const [typicalSettled, setTypicalSettled] = useState(false);
   const airport = airportByIata(saved.airport);
 
   useEffect(() => {
@@ -38,7 +42,8 @@ export default function MyFlightCard({ saved, now, onRemove }: { saved: MyFlight
         fetch(`/api/trafik?action=waittimes&airport=${saved.airport}`)
           .then((res) => res.json())
           .then((data) => active && setQueues(Array.isArray(data.queues) ? data.queues : []))
-          .catch(() => {});
+          .catch(() => {})
+          .finally(() => active && setQueuesSettled(true));
       }
     }
     load();
@@ -66,7 +71,8 @@ export default function MyFlightCard({ saved, now, onRemove }: { saved: MyFlight
     fetch(`/api/trafik?action=queueforecast&airport=${saved.airport}&date=${day}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((d) => active && setTypical(typicalQueueFor(d, f)))
-      .catch(() => active && setTypical(null));
+      .catch(() => active && setTypical(null))
+      .finally(() => active && setTypicalSettled(true));
     return () => {
       active = false;
     };
@@ -78,9 +84,10 @@ export default function MyFlightCard({ saved, now, onRemove }: { saved: MyFlight
   // först när den legat fast i två hämtningar, ingen skillnad under 3 min.
   const candidate = plan ? parseStockholm(plan.atSecurityAt) : null;
   const [steady, setSteady] = useState<Steady | null>(null);
+  const queueReady = !airport?.waitTimes || !f || (soon ? queuesSettled : typicalSettled);
   useEffect(() => {
-    if (candidate !== null) setSteady((s) => steadyNext(s, candidate, Date.now()));
-  }, [candidate]);
+    if (candidate !== null && queueReady) setSteady((s) => steadyNext(s, candidate, Date.now()));
+  }, [candidate, queueReady]);
   const atSecurity = steady ? clock(steady.shownMs) : plan?.atSecurity || '';
   const earlier = earlierNotice(steady, now);
   const gateStatus = f ? flightStatus(f.gateText, lang) : '';
@@ -137,9 +144,12 @@ export default function MyFlightCard({ saved, now, onRemove }: { saved: MyFlight
             <span>{f.gate ? `Gate ${f.gate}` : t('Gate visas ca en timme före avgång', 'Gate shown about an hour before departure')}</span>
           </div>
           {f.status === 'cancelled' ? (
-            <div style={{ color: colors.cancelledText, fontWeight: 700, marginTop: '6px' }}>{t('Inställt', 'Cancelled')}</div>
+            <div style={{ marginTop: '6px' }}>
+              <div style={{ color: colors.cancelledText, fontWeight: 700 }}>{t('Inställt', 'Cancelled')}</div>
+              <div>{t('Flygbolaget bokar om dig. Kolla deras app eller sms.', 'The airline rebooks you. Check their app or text message.')}</div>
+            </div>
           ) : f.done ? (
-            <div style={{ marginTop: '6px' }}>{t('Har lyft. Trevlig resa!', 'Departed. Have a good trip!')}</div>
+            <div style={{ marginTop: '6px' }}>{t('Har lyft. Trevlig resa.', 'Departed. Have a good trip.')}</div>
           ) : plan && stage !== 'ok' ? (
             <div style={{ marginTop: '6px' }}>
               <div style={{ fontWeight: 700, color: colors.amber }}>

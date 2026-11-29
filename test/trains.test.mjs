@@ -58,7 +58,7 @@ test('tågets resa: stationer i ordning och var tåget är nu', () => {
   assert.equal(j.product, 'SJ Snabbtåg');
   assert.equal(j.from, 'Malmö C');
   assert.equal(j.to, 'Stockholm C');
-  assert.equal(j.position, 'Står i Alvesta · 8 min sen');
+  assert.equal(j.position, 'Står i Alvesta · +8 min');
   assert.equal(j.stops[1].track, '3');
   assert.equal(j.stops[1].departure.delay, 16);
   assert.deepEqual(j.stops.map((s) => s.passed), [true, true, false, false]);

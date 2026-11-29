@@ -49,6 +49,13 @@ export default function StationSheet({ stop, page, neighbours, coords, onSelectS
   const [shared, setShared] = useState<'' | 'copied' | 'failed'>('');
   const [embedCopied, setEmbedCopied] = useState(false);
 
+  // Fokus går tillbaka till knappen som öppnade bladet när det stängs.
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    return () => {
+      if (before && document.contains(before)) before.focus?.({ preventScroll: true });
+    };
+  }, []);
   useEffect(() => {
     sheetRef.current?.focus({ preventScroll: true });
   }, [stop.id]);

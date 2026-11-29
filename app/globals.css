@@ -676,6 +676,12 @@ body {
 html {
   scroll-padding-top: 88px;
 }
+/* Fokus får inte hamna bakom flikraden och Tyck till-raden som ligger fast i nederkant (WCAG 2.4.11). */
+@media (max-width: 767px) {
+  html {
+    scroll-padding-bottom: 128px;
+  }
+}
 .site-header::before {
   content: '';
   position: absolute;
@@ -1019,12 +1025,13 @@ html {
 .tap-44::after {
   content: '';
   position: absolute;
-  left: -4px;
-  right: -4px;
+  left: 50%;
   top: 50%;
+  width: calc(100% + 8px);
+  min-width: 44px;
   height: 44px;
   min-height: 100%;
-  transform: translateY(-50%);
+  transform: translate(-50%, -50%);
 }
 
 /* Nästa-kortet på smal skärm (UX-revisionen runda 2, N2): Spara flyttar ned under strecket och
@@ -1286,4 +1293,25 @@ html[data-skylt] .app-shell {
   content: '';
   position: absolute;
   inset: -12px -6px;
+}
+
+/* Avgångar man inte hinner till med sin gångtid: all text i sten i stället för halv opacitet,
+   så att raden går att läsa (4,5:1) men ändå träder tillbaka. Tiden tappar sin vikt. */
+.row-unreachable {
+  --c-text: var(--c-text-dim);
+}
+
+/* Markerat förslag när man går med piltangenterna i ett sökfält. */
+[role='option'][aria-selected='true'] > button,
+[role='option'][aria-selected='true']:not(:has(> button)) {
+  background: var(--c-surface-raised) !important;
+  box-shadow: inset 4px 0 0 var(--c-text);
+}
+
+/* Låg skärm eller stor förstoring: Tyck till-raden följer sidan i stället för att ligga fast,
+   så att innehållet får plats (WCAG 1.4.10). */
+@media (max-height: 500px) {
+  .feedback-bar {
+    position: static;
+  }
 }

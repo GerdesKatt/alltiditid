@@ -162,7 +162,7 @@ export default function FindTrip({ stop, mode, onShowTrain, onShowTrip }: Props)
         <button
           type="button"
           onClick={() => setStatus({ kind: 'closed' })}
-          style={{ ...pill, minHeight: '36px', border: 'none', backgroundColor: 'transparent', color: colors.textDim }}
+          style={{ ...pill, minHeight: '44px', border: 'none', backgroundColor: 'transparent', color: colors.textDim }}
         >
           {t('Stäng', 'Close')}
         </button>
@@ -243,7 +243,7 @@ export default function FindTrip({ stop, mode, onShowTrain, onShowTrip }: Props)
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
         {status.kind !== 'loading' && !(status.kind === 'done' && status.source === 'near') ? (
           <button type="button" onClick={nearMe} style={pill}>
-            📍 {t('Hitta via min position', 'Find by my location')}
+            <Icon name="pin" /> {t('Hitta via min position', 'Find by my location')}
           </button>
         ) : null}
         {status.kind !== 'loading' && !(status.kind === 'done' && status.source === 'boarded') ? (

@@ -373,12 +373,15 @@ export default function PickupPage() {
             <p style={label}>{t('Åk senast', 'Leave by')}</p>
             <p
               style={{ ...big, color: stage === 'now' || stage === 'late' ? colors.amber : colors.text }}
-              aria-label={t(
+            >
+              {/* Uppläsningen står som text: aria-label på ett stycke läses inte på Android. */}
+              <span className="sr-only">
+                {t(
                 `Åk senast klockan ${clock(leaveMs).replace(':', '.')}. ${flightLink ? `Resenären är ute ungefär ${clock(targetMs as number).replace(':', '.')}` : `Tåget kommer ${shown.replace(':', '.')}`}. Körtid cirka ${driveTotal} minuter, ${drive.delayMin === null ? 'utan trafik' : 'med trafiken nu'}.`,
                 `Leave by ${clock(leaveMs)}. ${flightLink ? `Your traveller is out around ${clock(targetMs as number)}` : `The train arrives ${shown}`}. Driving time about ${driveTotal} minutes, ${drive.delayMin === null ? 'without traffic' : 'with traffic now'}.`
               )}
-            >
-              <span key={leaveMs} className="tick-in" style={{ display: 'inline-block' }}>
+              </span>
+              <span key={leaveMs} aria-hidden="true" className="tick-in" style={{ display: 'inline-block' }}>
                 {clock(leaveMs)}
               </span>
             </p>
@@ -581,12 +584,15 @@ export default function PickupPage() {
           </p>
           <p
             style={big}
-            aria-label={t(
+          >
+            {/* Uppläsningen står som text: aria-label på ett stycke läses inte på Android. */}
+            <span className="sr-only">
+              {t(
               `${flight.flightId} landar på ${airportName} klockan ${lands.replace(':', '.')}${late ? `, ${late} minuter sent` : ''}.`,
               `${flight.flightId} lands at ${airportName} at ${lands}${late ? `, ${late} minutes late` : ''}.`
             )}
-          >
-            <span key={lands} className="tick-in" style={{ display: 'inline-block' }}>
+            </span>
+            <span key={lands} aria-hidden="true" className="tick-in" style={{ display: 'inline-block' }}>
               {lands}
             </span>
           </p>
@@ -671,12 +677,15 @@ export default function PickupPage() {
         </p>
         <p
           style={big}
-          aria-label={t(
+        >
+          {/* Uppläsningen står som text: aria-label på ett stycke läses inte på Android. */}
+          <span className="sr-only">
+            {t(
             `${trainName} kommer till ${stationName} klockan ${shown.replace(':', '.')}${delay ? `, ${delay} minuter sent` : ''}.`,
             `${trainName} arrives at ${stationName} at ${shown}${delay ? `, ${delay} minutes late` : ''}.`
           )}
-        >
-          <span key={shown} className="tick-in" style={{ display: 'inline-block' }}>
+          </span>
+          <span key={shown} aria-hidden="true" className="tick-in" style={{ display: 'inline-block' }}>
             {shown}
           </span>
         </p>
@@ -695,7 +704,7 @@ export default function PickupPage() {
         {driveSection}
         <p style={{ margin: '24px 0 0', fontSize: 'var(--fs-1)', color: colors.textDim }}>
           {updated
-            ? t(`Uppdaterat ${clock(updated)} · var 60:e sekund${drive ? ' · körtid © OpenStreetMap' : ''}`, `Updated ${clock(updated)} · every 60 seconds${drive ? ' · driving time © OpenStreetMap' : ''}`)
+            ? t(`Uppdaterat ${clock(updated)} · varje minut${drive ? ' · körtid © OpenStreetMap' : ''}`, `Updated ${clock(updated)} · every minute${drive ? ' · driving time © OpenStreetMap' : ''}`)
             : ''}
         </p>
       </>
@@ -703,8 +712,12 @@ export default function PickupPage() {
   }
 
   return (
-    <main style={{ maxWidth: '32rem', margin: '0 auto', paddingBottom: '96px' }}>
+    <div style={{ maxWidth: '32rem', margin: '0 auto' }}>
+      <a href="#innehall" className="skip-link">
+        {t('Hoppa till innehållet', 'Skip to content')}
+      </a>
       <Header linkBase="/" />
+    <main id="innehall" tabIndex={-1} style={{ paddingBottom: '96px', outline: 'none' }}>
       <ModeTabs active={null} onChange={goTab} hasJourney={false} />
       <h1 className="sr-only">{t(`Hämta vid ${stationName}`, `Pick up at ${stationName}`)}</h1>
       <div className="invert hero-card" style={{ padding: '14px 18px 16px', fontVariantNumeric: 'proportional-nums' }}>
@@ -714,5 +727,6 @@ export default function PickupPage() {
         {said}
       </p>
     </main>
+    </div>
   );
 }
