@@ -404,8 +404,8 @@ export default function PickupPage() {
                   )
                 : drive.delayMin > 0
                 ? t(
-                    `Körtid ca ${driveTotal} min med kön nu (+${drive.delayMin}), plus ${marginMin} min att parkera.`,
-                    `About ${driveTotal} min by car with traffic now (+${drive.delayMin}), plus ${marginMin} min to park.`
+                    `Körtid ca ${driveTotal} min med trafiken nu (+${drive.delayMin} min), plus ${marginMin} min att parkera.`,
+                    `About ${driveTotal} min by car with traffic now (+${drive.delayMin} min), plus ${marginMin} min to park.`
                   )
                 : t(
                     `Körtid ca ${drive.minutes} min, ingen kö just nu, plus ${marginMin} min att parkera.`,
