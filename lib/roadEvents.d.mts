@@ -1,7 +1,7 @@
 export type LatLon = { lat: number; lon: number };
 export type RoadEvent = {
   id: string;
-  kind: 'accident' | 'obstacle' | 'roadwork' | 'restriction' | 'info';
+  kind: 'accident' | 'obstacle' | 'roadwork' | 'restriction' | 'info' | 'ferry';
   severity: number;
   severityText: string;
   road: string;

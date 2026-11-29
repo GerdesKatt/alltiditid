@@ -1,3 +1,4 @@
+import CarInstead from './CarInstead';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Departure } from '../lib/types';
@@ -579,6 +580,10 @@ export default function MyTripCard({
           {lineLabel(alternative.line, lang)} {t('mot', 'to')} {alternative.destination} ·{' '}
           {alternative.newTime || alternative.estimatedTime || alternative.scheduledTime}
         </p>
+      ) : null}
+
+      {next[0]?.status === 'cancelled' && next[0]?.transportMode === 'train' ? (
+        <CarInstead stopId={trip.stopId} from={stopAt} destination={trip.destination} />
       ) : null}
 
       {deviation ? (

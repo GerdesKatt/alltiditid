@@ -10,6 +10,7 @@ import { gatePlan, gateStage, queueNowFor, typicalQueueFor, gateClosedByAirport 
 import { stockholmMinute } from '../lib/sweTime.mjs';
 import { isMyFlight, loadMyFlight, MY_FLIGHT_EVENT, storeMyFlight, type MyFlight } from '../lib/myFlight';
 import { flightStatus, translator, useLang, type Lang } from '../lib/i18n';
+import { flightPickupLink } from '../lib/pickupSpots.mjs';
 import { colors, emptyState, fonts, labelStyle } from './styles';
 
 const AIRPORT_KEY = 'alltiditid:flygplats';
@@ -517,6 +518,7 @@ function FlightRow({
   if (!arrivals && f.checkIn) details.push([t('Incheckning', 'Check-in'), `${t('Disk', 'Desk')} ${f.checkIn}`]);
   // Kötiden i säkerheten visas i raden ovanför tavlan och i förklaringen, inte en tredje gång här.
   if (!arrivals && queueText && !plan) details.push([t('Säkerhet nu', 'Security now'), queueText]);
+  const pickupHref = arrivals && !cancelled && !f.done ? flightPickupLink({ flightId: f.flightId, airport, scheduledAt: f.scheduledAt }, '') : null;
   if (f.codeshare?.length) details.push([t('Även som', 'Also as'), f.codeshare.join(', ')]);
 
   return (
@@ -682,6 +684,15 @@ function FlightRow({
                 </React.Fragment>
               ))}
             </dl>
+          ) : null}
+          {pickupHref ? (
+            <a
+              href={pickupHref}
+              className="row-link"
+              style={{ display: 'flex', alignItems: 'center', minHeight: '48px', marginTop: '10px', color: colors.text, fontSize: 'var(--fs-3)', fontWeight: 700 }}
+            >
+              {t('Ska du hämta någon? Se när du ska åka →', 'Picking someone up? See when to leave →')}
+            </a>
           ) : null}
           {plan ? (
             <>

@@ -1,0 +1,13 @@
+import type { LatLon } from './roadEvents.mjs';
+export type FerryRouteLine = { name: string; harbors: string[]; line: LatLon[] };
+export type Camera = { id: string; name: string; lat: number; lon: number; url: string; at: string };
+export type WeatherPoint = { name: string; lat: number; lon: number; air: number | null; road: number | null; wind: number | null; at: string };
+export const CAMERA_MAX_M: number;
+export const WEATHER_MAX_M: number;
+export const FERRY_EVENT_M: number;
+export function wktAnyLine(wkt: unknown): LatLon[];
+export function ferryRouteLines(routes: unknown): FerryRouteLine[];
+export function parseCameras(cameras: unknown): Camera[];
+export function parseWeather(points: unknown): WeatherPoint[];
+export function nearestTo<T extends LatLon>(line: LatLon[], items: T[], maxM: number): T | null;
+export function routeForHarbor(routes: FerryRouteLine[], harborId: string): FerryRouteLine | null;
