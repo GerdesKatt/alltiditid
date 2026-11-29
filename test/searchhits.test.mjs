@@ -49,3 +49,12 @@ test('ortnamn: rangordningen', () => {
   assert.equal(matchRank('Hjortstigen', 'Hjo'), 2);
   assert.equal(matchRank('Bror Hjorths Hus', 'Hjo'), 3);
 });
+
+test('stationBase tar bort ett avslutande "station"', async () => {
+  const { stationBase } = await import('../lib/searchHits.mjs');
+  assert.equal(stationBase('Lund station'), 'Lund');
+  assert.equal(stationBase('lund stationen'), 'lund');
+  assert.equal(stationBase('Hjo busstation'), '');
+  assert.equal(stationBase('station'), '');
+  assert.equal(stationBase('Lund'), '');
+});

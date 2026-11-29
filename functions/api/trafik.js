@@ -10,7 +10,7 @@ import { locateOnRoute, vehiclePositions } from '../../lib/gtfsrt.mjs';
 import { FERRY_PREFIX, ferryBoard, ferryHarbors, searchFerryHarbors } from '../../lib/ferries.mjs';
 import { DIGITRAFFIC_PORT_CALLS, DIGITRAFFIC_VISITS, SEA_PREFIX, normalizeCalls, seaBoard, seaPortByLocode, searchSeaPorts } from '../../lib/seaFerries.mjs';
 import { stopsAfter } from '../../lib/transferMatch.mjs';
-import { pickSearchHits, rankSearchHits } from '../../lib/searchHits.mjs';
+import { pickSearchHits, rankSearchHits, stationBase } from '../../lib/searchHits.mjs';
 import { destinationCandidates, longFirstWalk, mapTrips, mergeStarts, minusMinutes, nameEnds, pickDestination, withStartWalk } from '../../lib/plan.mjs';
 import { stockholmClock, stockholmDay } from '../../lib/sweTime.mjs';
 import { SURE, geoapifyPlaces, kmBetween, photonPlaces, placeScore, rankPlaces, splitAddress } from '../../lib/places.mjs';
@@ -1772,18 +1772,22 @@ async function handleFerryBoard(url, keys) {
 async function handleSearch(url, keys, context) {
   const q = (url.searchParams.get('q') || '').trim();
   if (q.length < 2) return jsonResponse({ stops: [] });
+  // Norska och danska former ("Lund stasjon") och "<ort> station" söks som orten, så att
+  // knutpunkten kommer först. Bara hela ord byts, och utan träff söks det som skrevs.
+  const sv = swedishForms(q);
+  const base = stationBase(sv);
+  if (base || sv !== q) {
+    const better = await searchStops(base || sv, keys, context);
+    const hits = better.status === 200 ? await better.json().catch(() => null) : null;
+    if (hits && Array.isArray(hits.stops) && hits.stops.length) {
+      return jsonResponse({ stops: hits.stops, ...(sv !== q ? { corrected: sv } : {}) });
+    }
+  }
   const first = await searchStops(q, keys, context);
   // Inga träffar: kanske felstavat ("frungen", "hgrstn"). Rätta mot namnlistan och sök igen.
   if (first.status === 200 && q.length >= 4) {
     const body = await first.clone().json().catch(() => null);
     if (body && Array.isArray(body.stops) && body.stops.length === 0) {
-      // Norska och danska former först ("sentrum" → "centrum"): gratis och säkert.
-      const sv = swedishForms(q);
-      if (sv !== q) {
-        const again = await searchStops(sv, keys, context);
-        const more = again.status === 200 ? await again.json().catch(() => null) : null;
-        if (more && Array.isArray(more.stops) && more.stops.length) return jsonResponse({ stops: more.stops, corrected: sv });
-      }
       const fix = await spellFix(q, context && context.env);
       if (fix) {
         const again = await searchStops(fix.text, keys, context);
@@ -3498,6 +3502,25 @@ function cacheKeyFor(kind, ...parts) {
   return new Request(`https://alltiditid.se/__cache/${kind}/${parts.join('/')}`, { method: 'GET' });
 }
 
+/** Hur länge den sparade tavlan finns kvar som reserv (sekunder). */
+const BOARD_SAVED_SECONDS = 6 * 60 * 60;
+
+/**
+ * Senast kända tavla när en ny inte gick att hämta, märkt stale: true och med sin
+ * ursprungliga updatedAt, så att appen visar "Tavlan uppdateras inte just nu".
+ * Avgångar som redan gått döljs av appen.
+ */
+async function savedBoardOr(savedKey, failed) {
+  const saved = await cacheGet(savedKey);
+  if (!saved) return failed;
+  try {
+    const body = await saved.json();
+    return jsonResponse({ ...body, stale: true }, 200, { 'Cache-Control': 'public, max-age=30' });
+  } catch {
+    return failed;
+  }
+}
+
 async function staleOr(staleKey, fallbackBody, status) {
   const stale = await cacheGet(staleKey);
   if (stale) {
@@ -4520,10 +4543,26 @@ async function route(context) {
     const cached = await cacheGet(cacheKey);
     if (cached) return cached;
 
+    // Sparad kopia för när källorna inte svarar eller kvoten är slut (inte för tavlor
+    // med vald tid). Då visas senast kända tavla med sin tid i stället för en tom sida.
+    const live = !boardUrl.searchParams.get('time');
+    const savedKey = cacheKeyFor('tavla-sparad', encodeURIComponent(boardUrl.search));
     const response = await handleBoard(boardUrl, keys, context);
     if (response.status === 200) {
       await cachePut(cacheKey, response.clone(), context);
+      if (live) {
+        const body = await response.clone().text();
+        await cachePut(
+          savedKey,
+          new Response(body, {
+            headers: { 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${BOARD_SAVED_SECONDS}` },
+          }),
+          context
+        );
+      }
+      return response;
     }
+    if (live && response.status >= 500) return await savedBoardOr(savedKey, response);
     return response;
   } catch {
     return jsonResponse({ error: 'Ett fel uppstod vid hämtning av trafikdata.' }, 500);
