@@ -10,6 +10,20 @@ import { clock, earlierNotice, steadyNext, type Steady } from '../lib/leaveBy.mj
 import { flightStatus, useLang } from '../lib/i18n';
 import { parseLocal } from '../lib/lineFormat';
 import { colors, fonts } from './styles';
+import Icon from './Icon';
+
+const textButton: React.CSSProperties = {
+  minHeight: '44px',
+  padding: '0 0 0 14px',
+  border: 'none',
+  background: 'none',
+  color: colors.text,
+  fontSize: 'var(--fs-2)',
+  fontWeight: 700,
+  textDecoration: 'underline',
+  textUnderlineOffset: '3px',
+  cursor: 'pointer',
+};
 
 /**
  * Mitt flyg under Min resa: terminal, gate, boarding och när man senast bör vara vid
@@ -94,116 +108,128 @@ export default function MyFlightCard({ saved, now, onRemove }: { saved: MyFlight
   // Samma regel som på Flyg: ingen security-tid som redan passerat (UX-revisionen, fynd 1).
   const stage = f ? gateStage(f, plan, stockholmMinute(now)) : 'ok';
 
+  const label: React.CSSProperties = {
+    fontFamily: fonts.display,
+    fontStretch: 'var(--stretch-wide)',
+    fontSize: 'var(--fs-1)',
+    fontWeight: 700,
+    letterSpacing: '0.06em',
+    textTransform: 'uppercase',
+    color: colors.textDim,
+  };
+  const bigLine: React.CSSProperties = {
+    fontFamily: fonts.display,
+    fontSize: 'var(--fs-6)',
+    fontStretch: 'var(--stretch-head)',
+    fontWeight: 800,
+    fontVariantNumeric: 'proportional-nums',
+    lineHeight: 0.95,
+    letterSpacing: '-0.015em',
+    margin: '6px 0 0',
+  };
+  const depClock = f?.status === 'delayed' && f.newTime ? f.newTime : saved.scheduledAt.slice(11, 16);
+  // Raden under strecket: terminal, gate och incheckning, som spår och läge i tågkortet.
+  const facts = f
+    ? [
+        f.terminal ? `Terminal ${f.terminal}` : '',
+        f.gate ? `Gate ${f.gate}` : t('Gate visas ca en timme före avgång', 'Gate shown about an hour before departure'),
+        f.checkIn ? `${t('Incheckning disk', 'Check-in desk')} ${f.checkIn}` : '',
+      ].filter(Boolean)
+    : [];
+
   return (
+    // Samma rosé-kort som Din avgång: ett kort, en stor rad, signalfärg bara när något är fel
+    // (granskningen 29 nov, punkt 19).
     <section
       aria-label={`${t('Mitt flyg', 'My flight')} ${saved.flightId}`}
-      style={{
-        marginBottom: '14px',
-        padding: '14px',
-        borderRadius: 'var(--radius-card)',
-        backgroundColor: colors.surface,
-        border: `1px solid ${colors.border}`,
-      }}
+      className="invert hero-card"
+      style={{ marginBottom: '8px', padding: '12px 16px', maxWidth: '40rem' }}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '-10px' }}>
-        <span style={{ fontSize: 'var(--fs-2)', fontWeight: 700, color: colors.textDim }}>
-          {t('Mitt flyg', 'My flight')} · {airport?.short || saved.airport}
-        </span>
-        <button
-          type="button"
-          onClick={onRemove}
-          style={{ minHeight: '44px', padding: '0 4px 0 12px', marginRight: '-4px', border: 'none', background: 'none', color: colors.textDim, fontSize: 'var(--fs-2)', fontWeight: 700, cursor: 'pointer' }}
-        >
+      <p style={{ ...label, margin: 0 }}>
+        {t('Mitt flyg', 'My flight')} · {airport?.short || saved.airport}
+      </p>
+      <h2 style={{ margin: '2px 0 0', fontSize: 'var(--fs-3)', fontWeight: 700 }}>
+        {saved.flightId}
+        {f?.place ? ` ${t('till', 'to')} ${f.place}` : ''} · {depClock}
+      </h2>
+
+      {f ? (
+        <>
+          {f.status === 'cancelled' ? (
+            <>
+              <p style={{ ...bigLine, fontSize: 'var(--fs-5)', lineHeight: 1.1, color: colors.cancelledText }}>
+                <Icon name="alert" size={22} /> {t('Inställt', 'Cancelled')}
+              </p>
+              <p style={{ margin: '8px 0 0', paddingTop: '8px', borderTop: `1px solid ${colors.text}`, fontSize: 'var(--fs-2)' }}>
+                {t('Flygbolaget bokar om dig. Kolla deras app eller sms.', 'The airline rebooks you. Check their app or text message.')}
+              </p>
+            </>
+          ) : f.done ? (
+            <p style={{ ...bigLine, fontSize: 'var(--fs-5)', lineHeight: 1.1 }}>{t('Har lyft. Trevlig resa.', 'Departed. Have a good trip.')}</p>
+          ) : plan && stage !== 'ok' ? (
+            <>
+              <p style={{ ...bigLine, fontSize: 'var(--fs-5)', lineHeight: 1.1, color: colors.amber }}>
+                <Icon name="alert" size={22} />{' '}
+                {stage === 'closed'
+                  ? t('Gaten är stängd', 'The gate is closed')
+                  : f.gate
+                  ? t(`Gå direkt till gate ${f.gate}`, `Go straight to gate ${f.gate}`)
+                  : t('Gå direkt till gaten', 'Go straight to the gate')}
+              </p>
+              <p style={{ margin: '8px 0 0', paddingTop: '8px', borderTop: `1px solid ${colors.text}`, fontSize: 'var(--fs-2)' }}>
+                {stage === 'closed'
+                  ? t('Fråga flygbolaget om du inte hunnit fram.', 'Ask the airline if you have not made it.')
+                  : t(`Security-tiden har passerat. Gaten stänger ca ${plan.gateCloses}.`, `Security time has passed. The gate closes around ${plan.gateCloses}.`)}
+              </p>
+            </>
+          ) : plan ? (
+            <>
+              <p style={{ ...label, margin: '10px 0 0' }}>{t('Var vid security senast', 'Be at security by')}</p>
+              <p style={{ ...bigLine, margin: '2px 0 0' }}>{atSecurity}</p>
+              <div style={{ margin: '8px 0 0', paddingTop: '8px', borderTop: `1px solid ${colors.text}`, fontSize: 'var(--fs-2)' }}>
+                {f.status === 'delayed' ? (
+                  <div style={{ color: colors.amber, fontWeight: 700 }}>
+                    <Icon name="alert" size={14} /> {t('Försenat', 'Delayed')} +{f.delayMinutes} min
+                  </div>
+                ) : null}
+                {earlier !== null ? (
+                  <div role="status" style={{ color: colors.amber, fontWeight: 700 }}>
+                    <Icon name="alert" size={14} /> {t(`Tidigare än nyss, var ${clock(earlier)}.`, `Earlier than before, was ${clock(earlier)}.`)}
+                  </div>
+                ) : null}
+                <div>{facts.join(' · ')}</div>
+                <div>
+                  {gateStatus && gateStatus !== `Gate ${f.gate}` ? `${gateStatus} · ` : ''}
+                  {t('Boarding ca', 'Boarding ~')} {plan.boarding} · {t('gaten stänger ca', 'gate closes ~')} {plan.gateCloses}
+                </div>
+                <div style={{ color: colors.textDim }}>
+                  {plan.queue !== null && usingTypical
+                    ? t(`Med ${plan.queue} min kötid, som det brukar vara då, och ${plan.walkMin}–${plan.walkMax} min till gaten. Uppskattat.`, `With ${plan.queue} min at security, as it usually is then, and ${plan.walkMin}–${plan.walkMax} min to the gate. Estimated.`)
+                    : plan.queue !== null
+                    ? t(`Med ${plan.queue} min kötid just nu och ${plan.walkMin}–${plan.walkMax} min till gaten. Uppskattat.`, `With the queue now (${plan.queue} min) and ${plan.walkMin}–${plan.walkMax} min to the gate. Estimated.`)
+                    : t(`Med ${plan.walkMin}–${plan.walkMax} min till gaten; kötiden räknas in närmare avgång. Uppskattat.`, `With ${plan.walkMin}–${plan.walkMax} min to the gate; the queue is added closer to departure. Estimated.`)}
+                </div>
+              </div>
+            </>
+          ) : null}
+          {plan && stage === 'ok' ? null : facts.length ? (
+            <p style={{ margin: '4px 0 0', fontSize: 'var(--fs-2)' }}>{facts.join(' · ')}</p>
+          ) : null}
+        </>
+      ) : (
+        <p style={{ margin: '10px 0 0', fontSize: 'var(--fs-2)', color: colors.textDim }}>
+          {missing
+            ? t('Flyget syns inte på tavlan just nu. Det visas igen när Swedavia har det.', "The flight isn't on the board right now. It will show again once Swedavia lists it.")
+            : t('Hämtar flyget…', 'Loading the flight…')}
+        </p>
+      )}
+
+      <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '6px', marginBottom: '-10px' }}>
+        <button type="button" onClick={onRemove} style={textButton}>
           {t('Ta bort', 'Remove')}
           <span className="sr-only"> {t('mitt flyg', 'my flight')}</span>
         </button>
       </div>
-
-      <h2 style={{ margin: 0, fontFamily: fonts.display, fontSize: 'var(--fs-4)', fontWeight: 800 }}>
-        {saved.flightId}
-        {f?.place ? <span style={{ fontWeight: 700, color: colors.textDim }}> {t('till', 'to')} {f.place}</span> : null}
-        <span style={{ float: 'right' }}>{f?.status === 'delayed' && f.newTime ? f.newTime : saved.scheduledAt.slice(11, 16)}</span>
-      </h2>
-
-      {f ? (
-        <div style={{ marginTop: '8px', fontSize: 'var(--fs-3)', lineHeight: 1.6 }}>
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-            {f.terminal ? (
-              <span
-                style={{
-                  padding: '0 6px',
-                  borderRadius: 'var(--radius-badge)',
-                  border: `1.5px solid ${colors.text}`,
-                  fontFamily: fonts.display,
-                  fontWeight: 800,
-                }}
-              >
-                Terminal {f.terminal}
-              </span>
-            ) : null}
-            <span>{f.gate ? `Gate ${f.gate}` : t('Gate visas ca en timme före avgång', 'Gate shown about an hour before departure')}</span>
-          </div>
-          {f.status === 'cancelled' ? (
-            <div style={{ marginTop: '6px' }}>
-              <div style={{ color: colors.cancelledText, fontWeight: 700 }}>{t('Inställt', 'Cancelled')}</div>
-              <div>{t('Flygbolaget bokar om dig. Kolla deras app eller sms.', 'The airline rebooks you. Check their app or text message.')}</div>
-            </div>
-          ) : f.done ? (
-            <div style={{ marginTop: '6px' }}>{t('Har lyft. Trevlig resa.', 'Departed. Have a good trip.')}</div>
-          ) : plan && stage !== 'ok' ? (
-            <div style={{ marginTop: '6px' }}>
-              <div style={{ fontWeight: 700, color: colors.amber }}>
-                {stage === 'closed' ? t('Gaten är stängd', 'The gate is closed') : t('Security-tiden har passerat', 'Security time has passed')}
-              </div>
-              <div>
-                {stage === 'closed'
-                  ? t('Fråga flygbolaget om du inte hunnit fram.', 'Ask the airline if you have not made it.')
-                  : f.gate
-                  ? t(`Gå direkt till gate ${f.gate}. Gaten stänger ca ${plan.gateCloses}.`, `Go straight to gate ${f.gate}. The gate closes around ${plan.gateCloses}.`)
-                  : t(`Gå direkt till gaten. Den stänger ca ${plan.gateCloses}.`, `Go straight to the gate. It closes around ${plan.gateCloses}.`)}
-              </div>
-            </div>
-          ) : plan ? (
-            <>
-              {f.status === 'delayed' ? (
-                <div style={{ color: colors.amber, fontWeight: 700 }}>
-                  {t('Försenat', 'Delayed')} +{f.delayMinutes} min
-                </div>
-              ) : null}
-              <div style={{ fontWeight: 700, marginTop: '6px' }}>
-                {t('Var vid security senast', 'Be at security by')} {atSecurity}
-              </div>
-              {earlier !== null ? (
-                <div role="status" style={{ color: colors.amber, fontWeight: 700 }}>
-                  {t(`Tidigare än nyss, var ${clock(earlier)}.`, `Earlier than before, was ${clock(earlier)}.`)}
-                </div>
-              ) : null}
-              <div>
-                {gateStatus ? <strong style={{ color: colors.amber }}>{gateStatus} · </strong> : null}
-                {t('Boarding ca', 'Boarding ~')} {plan.boarding} · {t('gaten stänger ca', 'gate closes ~')} {plan.gateCloses}
-              </div>
-              {f.checkIn ? (
-                <div>
-                  {t('Incheckning', 'Check-in')}: {t('disk', 'desk')} {f.checkIn}
-                </div>
-              ) : null}
-              <div style={{ color: colors.textDim, fontSize: 'var(--fs-2)' }}>
-                {plan.queue !== null && usingTypical
-                  ? t(`Med ${plan.queue} min kötid, som det brukar vara då, och ${plan.walkMin}–${plan.walkMax} min till gaten. Uppskattat.`, `With ${plan.queue} min at security, as it usually is then, and ${plan.walkMin}–${plan.walkMax} min to the gate. Estimated.`)
-                  : plan.queue !== null
-                  ? t(`Med ${plan.queue} min kötid just nu och ${plan.walkMin}–${plan.walkMax} min till gaten. Uppskattat.`, `With the queue now (${plan.queue} min) and ${plan.walkMin}–${plan.walkMax} min to the gate. Estimated.`)
-                  : t(`Med ${plan.walkMin}–${plan.walkMax} min till gaten; kötiden räknas in närmare avgång. Uppskattat.`, `With ${plan.walkMin}–${plan.walkMax} min to the gate; the queue is added closer to departure. Estimated.`)}
-              </div>
-            </>
-          ) : null}
-        </div>
-      ) : (
-        <div style={{ marginTop: '8px', fontSize: 'var(--fs-2)', color: colors.textDim }}>
-          {missing
-            ? t('Flyget syns inte på tavlan just nu. Det visas igen när Swedavia har det.', "The flight isn't on the board right now. It will show again once Swedavia lists it.")
-            : t('Hämtar flyget…', 'Loading the flight…')}
-        </div>
-      )}
     </section>
   );
 }

@@ -524,12 +524,14 @@ export default function MyTripCard({
             {verdict ? (
                 <span
                   aria-hidden="true"
+                  // Ett besked, ingen knapp: text med gubbe, utan platta och ram (granskningen 29 nov, punkt 20).
                   style={{
                     flexShrink: 0,
-                    padding: '8px 10px',
-                    backgroundColor: verdict.kind === 'missed' ? 'transparent' : colors.text,
-                    color: verdict.kind === 'missed' ? colors.amber : colors.bg,
-                    border: verdict.kind === 'missed' ? `1px solid ${colors.amber}` : 'none',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    padding: '6px 0',
+                    color: verdict.kind === 'missed' ? colors.amber : colors.text,
                     fontFamily: fonts.display,
                     fontStretch: 'var(--stretch-wide)',
                     fontSize: 'var(--fs-1)',
@@ -540,6 +542,7 @@ export default function MyTripCard({
                     textDecoration: 'none',
                   }}
                 >
+                  <Icon name={verdict.kind === 'missed' ? 'alert' : 'walk'} size={16} />
                   {verdict.kind === 'go'
                     ? t('Gå nu', 'Go now')
                     : verdict.kind === 'missed'

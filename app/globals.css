@@ -679,7 +679,7 @@ html {
 /* Fokus får inte hamna bakom flikraden och Tyck till-raden som ligger fast i nederkant (WCAG 2.4.11). */
 @media (max-width: 767px) {
   html {
-    scroll-padding-bottom: 128px;
+    scroll-padding-bottom: 84px;
   }
 }
 .site-header::before {
@@ -778,6 +778,24 @@ html {
   .layout-side .switch-stop {
     display: none;
   }
+  /* Start på dator: en spalt i läsbredd i mitten, ingen tom vänsterspalt (granskningen 29 nov, punkt 21). */
+  .layout.layout-home {
+    display: block;
+    max-width: 860px;
+    margin: 0 auto;
+  }
+}
+/* Min resa: kort, sökfält och resultat i samma spalt, så att inget är 676 px och annat 1 200. */
+.resa-column {
+  max-width: 40rem;
+  margin-left: auto;
+  margin-right: auto;
+}
+/* Sidfoten ligger under första vyn redan innan innehållet har laddats, så att den inte knuffas
+   ned när tavlan fylls på (layoutskift vid laddning, punkt 22). */
+#innehall {
+  min-height: 100vh;
+  min-height: 100svh;
 }
 
 /* Sidhuvudet på mobilen: bara loggan. Om tjänsten och Kontakt finns i sidfoten. */
@@ -897,8 +915,12 @@ html {
   clip-path: inset(0 -100vmax);
 }
 @media (max-width: 767px) {
+  /* Mobil: raden står sist i sidan, före sidfoten, i stället för fast över innehållet. Den tog
+     50 px av varje skärm och skymde fokus (granskningen 29 nov, punkt 18). På dator ligger den kvar. */
   .feedback-bar {
-    bottom: calc(65px + env(safe-area-inset-bottom));
+    position: static;
+    box-shadow: none;
+    clip-path: none;
   }
   .app-tabs {
     position: fixed;
@@ -983,6 +1005,30 @@ html {
   font-size: var(--fs-2);
   font-weight: 700;
   cursor: pointer;
+}
+/* Samma väg på mobil: en pil först i tavlans överrad. På dator finns "← Start" ovanför. */
+.back-home-mobile {
+  display: none;
+}
+@media (max-width: 767px) {
+  .back-home-mobile {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    justify-content: flex-start;
+    flex-shrink: 0;
+    min-width: 30px;
+    min-height: 44px;
+    margin: -8px -2px -8px 0;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--c-text);
+    font: inherit;
+    font-size: var(--fs-4);
+    font-weight: 700;
+    cursor: pointer;
+  }
 }
 /* "Om alltid i tid": ihopfälld rad med plus/minus i stället för webbläsarens triangel. */
 .om-tjansten > summary {
@@ -1314,4 +1360,24 @@ html[data-skylt] .app-shell {
   .feedback-bar {
     position: static;
   }
+}
+
+/* Ett sparat kort som en rad under Avgångar: resten står under Min resa. */
+.saved-brief {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  margin: 0 0 8px;
+  padding: 0 16px;
+  border: none;
+  border-top: 1px solid var(--c-text);
+  background: var(--rose);
+  color: var(--rose-ink);
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
 }

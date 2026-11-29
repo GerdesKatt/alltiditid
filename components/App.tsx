@@ -39,6 +39,8 @@ import { matchConnection } from '../lib/transferMatch.mjs';
 import { groupKey, isAlarmDelay, parseLocal } from '../lib/lineFormat';
 import JourneyPlan from './JourneyPlan';
 import { listKey } from '../lib/listKeys';
+import { pickupLink } from '../lib/arrivalMessage.mjs';
+import { stationKey } from '../lib/carInstead.mjs';
 import PlaceSuggest, { type ChosenPlace } from './PlaceSuggest';
 import PlannedTripCard from './PlannedTripCard';
 import { isNear, loadPlannedTrip, storePlannedTrip, type PlannedTrip } from '../lib/plannedTrip';
@@ -340,6 +342,8 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
   // Inställningarna (region, snabbval, sök, filter) är öppna vid första besöket och
   // fälls ihop när det finns en sparad hållplats, så att tavlan kommer först.
   // Sökpanelen öppnas när man trycker på sök; Hem har ett eget sökfält.
+  // Den sparade avgång som en planerad resa just ersatte, så att bytet kan ångras.
+  const [replaced, setReplaced] = useState<{ trip: MyTrip; planned: PlannedTrip | null } | null>(null);
   const [controlsOpen, setControlsOpen] = useState(false);
   useEffect(() => {
     setFavorites(loadFavorites());
@@ -471,13 +475,54 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
   const stationPage =
     page && sameStation(page.id, selectedStop.id) ? page : stopPageFor(stopIndex, selectedStop.id);
 
+  // Bakåt i webbläsaren och svep bakåt på telefonen går ett steg tillbaka i appen (tavla till Start,
+  // Min resa till Avgångar) i stället för att lämna den (granskningen 29 nov, punkt 16). Varje byte
+  // av flik eller skärm blir ett steg i historiken, och adressen sätts som förut av effekten nedan.
+  const navKey = `${tab}:${tab === 'trafik' ? screen : ''}`;
+  const lastNav = React.useRef<string | null>(null);
+  const navFromPop = React.useRef(false);
+  useEffect(() => {
+    if (!restored || typeof window === 'undefined') return;
+    try {
+      if (lastNav.current === null) {
+        lastNav.current = navKey;
+        window.history.replaceState({ ...(window.history.state || {}), nav: navKey }, '');
+        return;
+      }
+      if (lastNav.current === navKey) return;
+      lastNav.current = navKey;
+      if (navFromPop.current) {
+        navFromPop.current = false;
+        return;
+      }
+      window.history.pushState({ ...(window.history.state || {}), nav: navKey }, '');
+    } catch {
+      // Historiken går inte att skriva (inbäddad vy): appen fungerar som förut.
+    }
+  }, [restored, navKey]);
+  useEffect(() => {
+    function onPop(e: PopStateEvent) {
+      const nav = (e.state as { nav?: unknown } | null)?.nav;
+      if (typeof nav !== 'string' || nav === lastNav.current) return;
+      const [toTab, toScreen] = nav.split(':');
+      if (toTab !== 'trafik' && toTab !== 'resa' && toTab !== 'flyg') return;
+      navFromPop.current = true;
+      setTab(toTab as AppTab);
+      if (toTab === 'trafik') setScreen(toScreen === 'board' ? 'board' : 'home');
+      setControlsOpen(false);
+      window.scrollTo({ top: 0 });
+    }
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
   useEffect(() => {
     if (!restored) return;
     // På en flygplatssida (/flyg/arlanda) står adressen kvar så länge Flyg visas.
     if (hasStop && !(initialAirport && tab === 'flyg')) saveState({ stop: selectedStop, direction, region }, initialStop, stationPage?.slug);
     // På Hem är adressen startsidan: en omladdning ger Hem, och ingen hållplatstext följer med.
     if (screen === 'home' && tab === 'trafik' && typeof window !== 'undefined' && window.location.pathname + window.location.search !== '/') {
-      window.history.replaceState(null, '', `/${window.location.hash}`);
+      window.history.replaceState(window.history.state, '', `/${window.location.hash}`);
     }
   }, [restored, hasStop, selectedStop, direction, region, stationPage?.slug, screen, tab]);
 
@@ -735,14 +780,40 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
   }
 
 
+  // "Jag är ombord" på ett tåg: meddelandet får Hämta-länken till tågets mål, så att den som hämtar
+  // ser tåget live och när hen ska åka (granskningen 29 nov, punkt 17). Samma länk som Dela ankomst.
+  const [onBoardPickup, setOnBoardPickup] = useState('');
+  const onBoardNumber = onBoardTrip && onBoardTrip.transportMode === 'train' && onBoardTrip.directionType !== 'arrivals' ? onBoardTrip.trainNumber || '' : '';
+  const onBoardDestination = onBoardTrip?.destination || '';
+  useEffect(() => {
+    setOnBoardPickup('');
+    if (!onBoardNumber) return;
+    let alive = true;
+    fetch(`/api/trafik?action=train&number=${encodeURIComponent(onBoardNumber)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((j) => {
+        const stops: { name: string; signature?: string }[] = Array.isArray(j?.stops) ? j.stops : [];
+        if (!alive || !stops.length) return;
+        const end = stops.find((s) => stationKey(s.name) === stationKey(onBoardDestination)) || stops[stops.length - 1];
+        setOnBoardPickup(pickupLink({ number: onBoardNumber, date: j.date || '', signature: end.signature || '', stop: end.name }));
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [onBoardNumber, onBoardDestination]);
+  const onBoardMessage = (trip: Departure) =>
+    `${buildShareMessage(trip, selectedStop.name, riderStatus, riderNote, lang)}${onBoardPickup ? ` ${t('Hämtar du?', 'Picking me up?')} ${onBoardPickup}` : ''}`;
+
   async function handleShareTrip(trip: Departure) {
-    const text = buildShareMessage(trip, selectedStop.name, riderStatus, riderNote, lang);
+    const text = onBoardMessage(trip);
     try {
       if (typeof navigator !== 'undefined' && navigator.share) {
         await navigator.share({
           title: `${t('Resestatus', 'Trip status')}: ${selectedStop.name}`,
           text,
-          url: 'https://alltiditid.se',
+          // Länken står redan i texten när den finns.
+          ...(onBoardPickup ? {} : { url: 'https://alltiditid.se' }),
         });
         return;
       }
@@ -868,10 +939,11 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
   // och tavlan får hela högerkolumnen (Vägen till 10 del 2, idé 6). Skyltläget har samma upplägg.
   const cardInSide = wide && screen === 'board' && tab === 'trafik';
   const tripCardInSide = Boolean(cardInSide && myTrip && !planned && myTrip.stopId === selectedStop.id);
-  const journeyCards = (
-    <>
-      {planned ? (
-        <PlannedTripCard
+  // Sparade kort i ordning. Under Avgångar visas det första i sin helhet och resten som en rad var,
+  // så att sökfältet och stationerna får plats i första vyn (granskningen 29 nov, punkt 18).
+  // Under Min resa visas alla hela.
+  const savedCards: { key: string; summary: string; node: React.ReactNode }[] = [];
+  if (planned) savedCards.push({ key: 'resa', summary: `${t('Resa till', 'Trip to')} ${planned.to} · ${planned.trip.dep}`, node: <PlannedTripCard
           planned={planned}
           now={now}
           onRemove={() => {
@@ -882,11 +954,9 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
             setPlanned(next);
             storePlannedTrip(next, true);
           }}
-        />
-      ) : null}
-      {myFlight ? <MyFlightCard saved={myFlight} now={now} onRemove={() => storeMyFlight(null)} /> : null}
-      {myTrain ? (
-        <MyTrainCard
+        /> });
+  if (myFlight) savedCards.push({ key: 'flyg', summary: `${t('Mitt flyg', 'My flight')} ${myFlight.flightId} · ${myFlight.scheduledAt.slice(11, 16)}`, node: <MyFlightCard saved={myFlight} now={now} onRemove={() => storeMyFlight(null)} /> });
+  if (myTrain) savedCards.push({ key: 'tag', summary: `${t('Mitt tåg', 'My train')} ${myTrain.number}`, node: <MyTrainCard
           train={myTrain}
           onOpen={() => {
             setStationOpen(false);
@@ -902,10 +972,29 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
             setMyTrain(null);
             storeMyTrain(null);
           }}
-        />
-      ) : null}
-      {/* En sparad resa i taget: med en planerad resa visas inte en sparad avgång bredvid. */}
-      {tripCardInSide ? null : tripCard}
+        /> });
+  // En sparad resa i taget: med en planerad resa visas inte en sparad avgång bredvid.
+  if (tripCard && !tripCardInSide) savedCards.push({ key: 'avgang', summary: '', node: tripCard });
+  const journeyCards = (
+    <>
+      {savedCards.map((c) => (
+        <React.Fragment key={c.key}>{c.node}</React.Fragment>
+      ))}
+    </>
+  );
+  const journeyCardsBrief = (
+    <>
+      {savedCards.map((c, i) =>
+        i === 0 || !c.summary ? (
+          <React.Fragment key={c.key}>{c.node}</React.Fragment>
+        ) : (
+          <button key={c.key} type="button" className="saved-brief press" onClick={() => changeTab('resa')}>
+            <span>{c.summary}</span>
+            <span aria-hidden="true">→</span>
+            <span className="sr-only">{t('Visa under Min resa', 'Show under My trip')}</span>
+          </button>
+        )
+      )}
     </>
   );
   // Fliken och bokmärket heter som hållplatsen man tittar på, även när man bytt hållplats i appen
@@ -1008,12 +1097,33 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
       {/* Texten om flygplatsen, på flygplatsens egen sida (/flyg/arlanda). */}
       {tab === 'flyg' && initialAirport ? intro : null}
       {tab === 'resa' ? (
-        <section aria-label={t('Min resa', 'My trip')} style={{ marginBottom: '24px' }}>
+        <section aria-label={t('Min resa', 'My trip')} className="resa-column" style={{ marginBottom: '24px' }}>
           <h1 style={{ fontSize: 'var(--fs-5)', fontWeight: 800, margin: '0 0 14px' }}>{t('Min resa', 'My trip')}</h1>
           {myFlight || myTrain || myTrip || planned ? (
             <>
               <h2 style={sectionLabel}>{t('Sparad', 'Saved')}</h2>
               {journeyCards}
+              {replaced ? (
+                <p role="status" style={{ margin: '0 0 14px', fontSize: 'var(--fs-2)' }}>
+                  {t(
+                    `Din sparade avgång mot ${replaced.trip.destination} togs bort. En sparad resa i taget.`,
+                    `Your saved departure to ${replaced.trip.destination} was removed. One saved trip at a time.`
+                  )}{' '}
+                  <button
+                    type="button"
+                    className="row-link tap-44"
+                    onClick={() => {
+                      setMyTrip(replaced.trip);
+                      storeMyTrip(replaced.trip);
+                      setPlanned(replaced.planned);
+                      storePlannedTrip(replaced.planned);
+                      setReplaced(null);
+                    }}
+                  >
+                    {t('Ångra', 'Undo')}
+                  </button>
+                </p>
+              ) : null}
             </>
           ) : null}
             <h2 style={{ ...sectionLabel, marginTop: myFlight || myTrain || myTrip || planned ? '22px' : 0 }}>{t('Ny resa', 'New trip')}</h2>
@@ -1047,7 +1157,7 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
                       document.getElementById('sok-resa')?.click();
                     }
                   }}
-                  placeholder={ticketPlan ? t('Slutmålet, t.ex. Härnösand', 'Final destination, e.g. Härnösand') : t('Hållplats, adress eller tåg', 'Stop, address or train')}
+                  placeholder={ticketPlan ? t('Slutmålet, om du ska vidare', 'Final destination, if you go further') : t('Hållplats, adress eller tåg', 'Stop, address or train')}
                   style={{ ...textInput(colors.borderStrong), display: 'block', minHeight: '48px', fontSize: 'var(--fs-3)', paddingRight: '48px' }}
                 />
                 {goal ? (
@@ -1130,8 +1240,8 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
               ) : ticketPlan && goal.trim().length < 2 ? (
                 <p style={{ margin: '8px 0 0', fontSize: 'var(--fs-2)', color: colors.textDim }}>
                   {t(
-                    'Skriv tåg- eller flightnumret under Din biljett och vart du ska här ovan, så räknar vi baklänges när du ska gå.',
-                    'Type the train or flight number under Your ticket and where you are going above, and we work back to when you should leave.'
+                    'Skriv tåg- eller flightnumret under Din biljett, så räknar vi baklänges när du ska gå. Ska du längre än biljetten går, skriv slutmålet här ovan.',
+                    'Type the train or flight number under Your ticket, and we work back to when you should leave. Going further than the ticket, type the final destination above.'
                   )}
                 </p>
               ) : null}
@@ -1207,9 +1317,11 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
                     ...(ticket ? { anchor: ticket.anchor, backup: ticket.backup } : {}),
                     ...(startAlt ? { startAlt } : {}),
                   };
+                  // En sparad resa i taget: den planerade ersätter en sparad avgång, så att det inte blir två kort.
+                  // Det sägs, och går att ångra (granskningen 29 nov, punkt 3).
+                  setReplaced(myTrip ? { trip: myTrip, planned } : null);
                   setPlanned(next);
                   storePlannedTrip(next);
-                  // En sparad resa i taget: den planerade ersätter en sparad avgång, så att det inte blir två kort.
                   setMyTrip(null);
                   storeMyTrip(null);
                 }}
@@ -1380,7 +1492,7 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
           onRiderStatusChange={setRiderStatus}
           riderNote={riderNote}
           onRiderNoteChange={setRiderNote}
-          shareMessage={buildShareMessage(onBoardTrip, selectedStop.name, riderStatus, riderNote, lang)}
+          shareMessage={onBoardMessage(onBoardTrip)}
           copied={copiedMsg}
           onShare={() => handleShareTrip(onBoardTrip)}
           onClose={() => {
@@ -1392,7 +1504,7 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
       ) : null}
 
       <div style={tab === 'trafik' ? undefined : { display: 'none' }}>
-      <div className="layout">
+      <div className={screen === 'home' ? 'layout layout-home' : 'layout'}>
       <div className="layout-side">
       {tripCardInSide ? tripCard : cardInSide ? autoCard : null}
       {!skylt && (controlsOpen || (wide && screen === 'board')) ? (
@@ -1448,7 +1560,7 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
       </div>
 
       <div className="layout-board">
-      {tab === 'trafik' ? journeyCards : null}
+      {tab === 'trafik' ? journeyCardsBrief : null}
       {tab === 'trafik' && screen === 'home' ? (
         <Home
           stops={homeList}
@@ -1521,6 +1633,7 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
       ) : null}
       <div hidden={!hasStop}>
       <DepartureBoard
+        onHome={tab === 'trafik' ? goHome : undefined}
         // Samma kompakta rubrik med sparad resa som med Din avgång, så att sidan inte hoppar när man sparar (N14).
         focusId={tab === 'trafik' ? focusDepartureId : null}
         compactTitle={tab === 'trafik' && Boolean(autoTrip || (myTrip && !planned && myTrip.stopId === selectedStop.id))}

@@ -73,6 +73,8 @@ export function rideLabel(leg: Leg): string {
     return rest.charAt(0).toUpperCase() + rest.slice(1);
   }
   if (!leg.agency || leg.line.toLowerCase().startsWith(leg.agency.toLowerCase())) return leg.line;
+  // Tåg heter som på tavlan, med stor bokstav i produktnamnet: "SJ Snabbtåg 531", inte "SJ snabbtåg 531".
+  if (/^\S*tåg\b/i.test(leg.line)) return `${leg.agency} ${leg.line.charAt(0).toUpperCase()}${leg.line.slice(1)}`;
   return `${leg.agency} ${leg.line.charAt(0).toLowerCase()}${leg.line.slice(1)}`;
 }
 
@@ -156,7 +158,10 @@ export default function JourneyPlan({ goal, place, onPlace, fromId, fromName, st
 
   const focusFrom = () => setTimeout(() => document.getElementById('fran-plats')?.focus(), 0);
 
-  const target = goal.trim();
+  // Med en biljett är avstigningen målet tills man skriver något annat: då behövs inget steg
+  // tillbaka upp till "Vart ska du?" för att få veta när man ska gå (granskningen 29 nov, punkt 15).
+  const typed = goal.trim();
+  const target = typed || (ticketMode && anchor ? anchor.to : '');
   const placeKey = place ? place.id || `${place.lat},${place.lon}` : '';
   const anchorKey = ticketMode && anchor ? `${anchor.number}/${anchor.date}/${anchor.dep}/${anchor.from}/${anchor.to}/${anchor.margin}/${anchor.onboard ? 'ombord' : ''}` : '';
   const query = `${target}|${whenMode}|${anchorKey}|${date}|${time}|${arrive}|${useOther ? `other:${fromKey}` : useStop ? fromId : startAt ? `${startAt.lat},${startAt.lon}` : 'here'}|${placeKey}`;
@@ -415,7 +420,7 @@ export default function JourneyPlan({ goal, place, onPlace, fromId, fromName, st
             {t('Annan dag', 'Other day')}
           </button>
         </div>
-        {ticketMode ? <TicketPicker goal={target} near={startAt ? { lat: startAt.lat, lon: startAt.lon } : null} onAnchor={(a) => setAnchor(a)} /> : null}
+        {ticketMode ? <TicketPicker goal={typed} near={startAt ? { lat: startAt.lat, lon: startAt.lon } : null} onAnchor={(a) => setAnchor(a)} /> : null}
         {whenMode === 'later' ? (
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: '8px', marginTop: '10px' }}>
             <label style={fieldLabel}>
@@ -518,7 +523,11 @@ export default function JourneyPlan({ goal, place, onPlace, fromId, fromName, st
         disabled={loading}
         style={{ ...primary, width: '100%', minHeight: '52px', fontSize: 'var(--fs-3)', opacity: loading ? 0.7 : 1 }}
       >
-        {loading ? t('Söker resa…', 'Finding a trip…') : `${t('Sök resa', 'Find trip')} →`}
+        {loading
+          ? t('Söker resa…', 'Finding a trip…')
+          : ticketMode && anchor && !anchor.onboard
+          ? `${t('Räkna när jag ska gå', 'Work out when to leave')} →`
+          : `${t('Sök resa', 'Find trip')} →`}
       </button>
       {fromMode === 'here' && !(ticketMode && anchor?.onboard) ? (
         <p style={{ margin: '6px 0 0', fontSize: 'var(--fs-2)', color: colors.textDim }}>
