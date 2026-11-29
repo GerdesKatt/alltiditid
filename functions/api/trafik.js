@@ -23,7 +23,7 @@ import { shortLineName, trackText } from '../../lib/lineNames.mjs';
 import { summarize } from '../../lib/punctuality.mjs';
 import { rainSoon, smhiUrls } from '../../lib/rain.mjs';
 import { weeklyStats } from '../../lib/usage.mjs';
-import { MAX_DRIVE_KM, crowKm, parseRoute, roundPoint } from '../../lib/drive.mjs';
+import { MAX_DRIVE_KM, crowKm, parseOsrmRoute, parseRoute, roundPoint } from '../../lib/drive.mjs';
 import { CAMERA_MAX_M, FERRY_EVENT_M, WEATHER_MAX_M, ferryRouteLines, nearestTo, parseCameras, parseWeather, routeForHarbor } from '../../lib/ferryRoad.mjs';
 import { delayAlong, eventsAlong, parseSituations, parseTravelTimes, routeLine, thinLine } from '../../lib/roadEvents.mjs';
 import { statsHtml } from '../../lib/statsPage.mjs';
@@ -3126,6 +3126,8 @@ const WAIT_CALLS_PER_DAY = 150;
 /** Körtider per dygn (Geoapify, 1 kredit var). Gratisplanen har 3 000 krediter som delas med adressökningen. */
 const DRIVE_CALLS_PER_DAY = 1500;
 const DRIVE_CACHE_SECONDS = 600;
+/** Reserven utan nyckel: FOSSGIS OSRM-server (OpenStreetMap), måttlig användning. */
+const OSRM_CALLS_PER_DAY = 1000;
 /** Trafikverkets händelser och restider hämtas för hela landet högst så ofta, oavsett antal användare. */
 const ROAD_CACHE_SECONDS = 120;
 const FLIGHTCOUNT_CALLS_PER_DAY = 20;
@@ -3260,6 +3262,7 @@ const DAILY_LIMITS = {
   'resrobot-tidtabell': TIMETABLE_FALLBACK_PER_DAY,
   places: PLACES_CALLS_PER_DAY,
   'geoapify-route': DRIVE_CALLS_PER_DAY,
+  'osrm-route': OSRM_CALLS_PER_DAY,
   gtfsrt: GTFS_RT_DAILY_LIMIT,
 };
 
@@ -4176,22 +4179,39 @@ async function driveRoute(from, to, env, context) {
       // Räkna om nedan
     }
   }
+  // Geoapify om nyckeln finns, annars (eller om den inte svarar) FOSSGIS öppna OSRM-server för
+  // OpenStreetMap. Båda är gratis; OSRM-servern är till för måttlig användning, därav taket.
   const key = env && env.GEOAPIFY_KEY;
-  if (!key) return { error: 'Körtid saknas just nu.', status: 503 };
-  if (!(await allowCall(env, 'geoapify-route', DRIVE_CALLS_PER_DAY))) return { error: 'Körtid saknas just nu.', status: 503 };
   let route = null;
-  try {
-    const res = await upstreamFetch(
-      `https://api.geoapify.com/v1/routing?waypoints=${from.lat},${from.lon}|${to.lat},${to.lon}&mode=drive&apiKey=${encodeURIComponent(key)}`,
-      { signal: AbortSignal.timeout(8000) }
-    );
-    if (res.ok) {
-      const data = await res.json();
-      const parsed = parseRoute(data);
-      if (parsed) route = { ...parsed, line: thinLine(routeLine(data?.features?.[0]?.geometry), 400) };
+  if (key && (await allowCall(env, 'geoapify-route', DRIVE_CALLS_PER_DAY))) {
+    try {
+      const res = await upstreamFetch(
+        `https://api.geoapify.com/v1/routing?waypoints=${from.lat},${from.lon}|${to.lat},${to.lon}&mode=drive&apiKey=${encodeURIComponent(key)}`,
+        { signal: AbortSignal.timeout(8000) }
+      );
+      if (res.ok) {
+        const data = await res.json();
+        const parsed = parseRoute(data);
+        if (parsed) route = { ...parsed, line: thinLine(routeLine(data?.features?.[0]?.geometry), 400) };
+      }
+    } catch {
+      route = null;
     }
-  } catch {
-    route = null;
+  }
+  if (!route && (await allowCall(env, 'osrm-route', OSRM_CALLS_PER_DAY))) {
+    try {
+      const res = await upstreamFetch(
+        `https://routing.openstreetmap.de/routed-car/route/v1/driving/${from.lon},${from.lat};${to.lon},${to.lat}?overview=simplified&geometries=geojson`,
+        { signal: AbortSignal.timeout(8000), headers: { 'User-Agent': 'alltiditid.se (Hämta, körtid)' } }
+      );
+      if (res.ok) {
+        const data = await res.json();
+        const parsed = parseOsrmRoute(data);
+        if (parsed) route = { ...parsed, line: thinLine(routeLine(data?.routes?.[0]?.geometry), 400) };
+      }
+    } catch {
+      route = null;
+    }
   }
   if (!route) return { error: 'Kunde inte räkna körtiden just nu.', status: 502 };
   await cachePut(

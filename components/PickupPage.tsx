@@ -1,8 +1,11 @@
 'use client';
 import React, { useEffect, useRef, useState } from 'react';
-import { colors, fonts } from './styles';
+import { colors, fonts, labelStyle } from './styles';
 import { useLang } from '../lib/i18n';
-import { trainPosition } from '../lib/lang';
+import { flightStatus, trainPosition } from '../lib/lang';
+import Header from './Header';
+import ModeTabs, { type MenuKey } from './ModeTabs';
+import { directionsLink } from '../lib/carInstead.mjs';
 import { track } from '../lib/track';
 import { parseStockholm } from '../lib/sweTime.mjs';
 import type { Flight } from '../lib/types';
@@ -16,7 +19,7 @@ type Stop = { name: string; signature?: string; arrival?: Part; departure?: Part
 type Journey = { number: string; date: string; product?: string; operator?: string; position?: string; stops: Stop[] };
 type Point = { lat: number; lon: number };
 type Place = { name: string; detail?: string; lat?: number; lon?: number };
-type Drive = { minutes: number; delayMin: number | null; events: RoadEvent[]; checkedAt: string | null };
+type Drive = { minutes: number; km: number | null; delayMin: number | null; events: RoadEvent[]; checkedAt: string | null };
 
 
 const TRAIN_REFRESH_MS = 60_000;
@@ -155,6 +158,9 @@ export default function PickupPage() {
 
   const stop = journey && link ? journey.stops.find((s) => s.signature === link.signature) || journey.stops.find((s) => s.name === link.name) || null : null;
   const stationName = stop?.name || link?.name || airportName;
+  // Hur många stopp tåget har kvar innan det är framme där du hämtar.
+  const stopIdx = journey && stop ? journey.stops.indexOf(stop) : -1;
+  const stopsLeft = stopIdx > 0 && journey && journey.stops.some((x) => x.passed) ? journey.stops.slice(0, stopIdx).filter((x) => !x.passed && !x.cancelled).length : 0;
   const part = stop?.arrival || stop?.departure;
   const shown = part ? part.actual || part.estimated || part.scheduled : '';
   const delay = part?.delay && part.delay > 0 ? Math.round(part.delay) : 0;
@@ -185,6 +191,7 @@ export default function PickupPage() {
         }
         setDrive({
           minutes: data.minutes,
+          km: Number.isFinite(data.km) ? data.km : null,
           delayMin: Number.isFinite(data.delayMin) ? data.delayMin : null,
           events: Array.isArray(data.events) ? data.events : [],
           checkedAt: typeof data.checkedAt === 'string' ? data.checkedAt : null,
@@ -293,12 +300,14 @@ export default function PickupPage() {
     margin: 0,
     fontFamily: fonts.display,
     fontWeight: 800,
-    fontSize: 'clamp(56px, 18vw, 96px)',
+    fontSize: 'var(--fs-6)',
+    fontStretch: 'var(--stretch-head)',
     lineHeight: 1,
-    letterSpacing: '-0.03em',
-    fontVariantNumeric: 'tabular-nums',
+    letterSpacing: '-0.015em',
+    fontVariantNumeric: 'proportional-nums',
   };
-  const label: React.CSSProperties = { fontSize: 'var(--fs-2)', fontWeight: 700, color: colors.textDim, margin: 0 };
+  // Samma etikett som Min resa-kortet ("TILL MALMÖ"): liten, bred, versaler.
+  const label: React.CSSProperties = { ...labelStyle, margin: 0 };
   const primary: React.CSSProperties = {
     width: '100%',
     minHeight: '48px',
@@ -331,6 +340,31 @@ export default function PickupPage() {
       {t('Själv på väg någonstans? Avgångar nära dig →', 'Travelling yourself? Departures near you →')}
     </a>
   );
+
+  // Menyn som i appen (Nils 29 nov 2026): man ska aldrig sitta fast på Hämta.
+  function goTab(key: MenuKey) {
+    window.location.href = key === 'trafik' ? '/?utm_source=hamta' : `/?flik=${key}&utm_source=hamta`;
+  }
+
+  // Efter "Jag hämtar": vägbeskrivning och ett sms till den du hämtar.
+  const meetWhere = flightLink ? `${airportName}${flight?.terminal ? ` terminal ${flight.terminal}` : ''}` : stationName;
+  const arriveAt = leaveMs !== null && drive ? leaveMs + driveTotal * 60_000 : null;
+  const smsText =
+    arriveAt !== null
+      ? t(`Jag hämtar dig. Är vid ${meetWhere} ca ${clock(arriveAt)}.`, `I'm picking you up. At ${meetWhere} around ${clock(arriveAt)}.`)
+      : '';
+  const smallLink: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', minHeight: '44px', color: colors.text, fontWeight: 700 };
+  const helpers =
+    arriveAt !== null && origin && to ? (
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0 18px', marginTop: '6px' }}>
+        <a href={directionsLink(origin, to)} target="_blank" rel="noopener noreferrer" className="row-link" style={smallLink}>
+          {t('Vägbeskrivning', 'Directions')} →
+        </a>
+        <a href={`sms:?&body=${encodeURIComponent(smsText)}`} className="row-link" style={smallLink} onClick={() => track('funktion', 0, 'hamta_sms')}>
+          {t('Sms: jag är på väg', 'Text: on my way')} →
+        </a>
+      </div>
+    ) : null;
 
   const driveSection = (
       <>
@@ -375,6 +409,14 @@ export default function PickupPage() {
                     `About ${drive.minutes} min by car, no queues right now, plus ${marginMin} min to park.`
                   )}
             </p>
+            {arriveAt !== null ? (
+              <p style={{ margin: '4px 0 0', color: colors.textDim }}>
+                {t(
+                  `Åker du då är du vid ${meetWhere} ca ${clock(arriveAt)}${drive.km ? `, ${String(drive.km).replace('.', ',')} km` : ''}.`,
+                  `Leave then and you reach ${meetWhere} around ${clock(arriveAt)}${drive.km ? `, ${drive.km} km` : ''}.`
+                )}
+              </p>
+            ) : null}
             {drive.events.length ? (
               <ul aria-label={t('På vägen', 'On the way')} style={{ listStyle: 'none', margin: '10px 0 0', padding: 0 }}>
                 {drive.events.map((ev) => {
@@ -409,15 +451,25 @@ export default function PickupPage() {
                 {t('Ändra', 'Change')}
               </button>
             </p>
+            {helpers}
           </section>
         ) : origin ? (
-          <p style={{ color: colors.textDim }}>
-            {driveError
-              ? !to
-                ? t('Körtid saknas för den här platsen.', 'No driving time for this place.')
-                : t('Körtiden går inte att räkna just nu. Försöker igen om en stund.', "Can't work out the driving time right now. Trying again shortly.")
-              : t('Räknar körtiden…', 'Working out the driving time…')}
-          </p>
+          driveError && to ? (
+            <div>
+              <p style={{ margin: 0 }}>
+                {t('Körtiden saknas just nu. Vi försöker igen om tre minuter.', 'No driving time right now. We try again in three minutes.')}
+              </p>
+              <a href={directionsLink(origin, to)} target="_blank" rel="noopener noreferrer" className="row-link" style={smallLink}>
+                {t('Öppna vägbeskrivningen så länge', 'Open directions meanwhile')} →
+              </a>
+            </div>
+          ) : (
+            <p style={{ color: colors.textDim }}>
+              {driveError
+                ? t('Körtid saknas för den här platsen. Hör av dig till den du hämtar.', 'No driving time for this place. Check with the person you are picking up.')
+                : t('Räknar körtiden…', 'Working out the driving time…')}
+            </p>
+          )
         ) : !picking ? (
           <button type="button" onClick={startPickup} className="press" style={primary}>
             {t('Jag hämtar', "I'm picking up")}
@@ -515,7 +567,7 @@ export default function PickupPage() {
     } else if (flight.done && targetMs !== null && now > targetMs + 30 * 60_000) {
       body = (
         <>
-          <p style={{ ...big, fontSize: 'clamp(40px, 12vw, 64px)' }}>{t('Landat', 'Landed')} {lands}</p>
+          <p style={big}>{t('Landat', 'Landed')} {lands}</p>
           <p style={{ margin: '8px 0 20px' }}>{flight.terminal ? `Terminal ${flight.terminal}.` : ''}</p>
           {homeLink}
         </>
@@ -525,7 +577,7 @@ export default function PickupPage() {
       body = (
         <>
           <p style={label}>
-            {name} → {airportName}
+            {name} {t('till', 'to')} {airportName}
           </p>
           <p
             style={big}
@@ -552,10 +604,23 @@ export default function PickupPage() {
               `Out around ${targetMs !== null ? clock(targetMs) : ''}: ${flight.domestic ? 'domestic' : 'international'} usually takes about ${exitMin} min from landing.`
             )}
           </p>
+          <dl style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', columnGap: '16px', rowGap: '4px', margin: '12px 0 0', fontSize: 'var(--fs-2)' }}>
+            {[
+              [t('Möt', 'Meet'), t(`Ankomsthallen${flight.terminal ? `, terminal ${flight.terminal}` : ''}`, `Arrivals hall${flight.terminal ? `, terminal ${flight.terminal}` : ''}`)],
+              [t('Planerat', 'Scheduled'), flight.scheduledTime],
+              ...(flightStatus(flight.statusText, lang) ? [[t('Status', 'Status'), flightStatus(flight.statusText, lang)]] : []),
+              ...(flight.codeshare?.length ? [[t('Även som', 'Also as'), flight.codeshare.join(', ')]] : []),
+            ].map(([k, v]) => (
+              <React.Fragment key={k}>
+                <dt style={{ color: colors.textDim }}>{k}</dt>
+                <dd style={{ margin: 0, fontWeight: 700 }}>{v}</dd>
+              </React.Fragment>
+            ))}
+          </dl>
           <div style={{ height: '1px', backgroundColor: colors.text, margin: '18px 0' }} aria-hidden="true" />
           {driveSection}
           <p style={{ margin: '24px 0 0', fontSize: 'var(--fs-1)', color: colors.textDim }}>
-            {updated ? t(`Uppdaterat ${clock(updated)} · varannan minut, från ${airportName}s tavla`, `Updated ${clock(updated)} · every 2 minutes, from the ${airportName} board`) : ''}
+            {updated ? t(`Uppdaterat ${clock(updated)} · varannan minut, från ${airportName}s tavla${drive ? ' · körtid © OpenStreetMap' : ''}`, `Updated ${clock(updated)} · every 2 minutes, from the ${airportName} board${drive ? ' · driving time © OpenStreetMap' : ''}`) : ''}
           </p>
         </>
       );
@@ -588,7 +653,7 @@ export default function PickupPage() {
   } else if (arrived) {
     body = (
       <>
-        <p style={{ ...big, fontSize: 'clamp(40px, 12vw, 64px)' }}>{t('Framme', 'Arrived')} {shown}</p>
+        <p style={big}>{t('Framme', 'Arrived')} {shown}</p>
         <p style={{ margin: '8px 0 20px' }}>{stop.track ? `${t('Spår', 'Track')} ${stop.track}.` : ''}</p>
         {homeLink}
       </>
@@ -602,7 +667,7 @@ export default function PickupPage() {
     body = (
       <>
         <p style={label}>
-          {trainName} → {stationName}
+          {trainName} {t('till', 'to')} {stationName}
         </p>
         <p
           style={big}
@@ -620,12 +685,17 @@ export default function PickupPage() {
           {stop.track ? ` ${t('Spår', 'Track')} ${stop.track}.` : ''}
         </p>
         {journey.position ? <p style={{ margin: '2px 0 0', color: colors.textDim }}>{trainPosition(journey.position, lang)}</p> : null}
+        {stopsLeft > 0 ? (
+          <p style={{ margin: '2px 0 0', color: colors.textDim }}>
+            {stopsLeft === 1 ? t(`Ett stopp kvar före ${stationName}.`, `One stop left before ${stationName}.`) : t(`${stopsLeft} stopp kvar före ${stationName}.`, `${stopsLeft} stops left before ${stationName}.`)}
+          </p>
+        ) : null}
         <div style={{ height: '1px', backgroundColor: colors.text, margin: '18px 0' }} aria-hidden="true" />
 
         {driveSection}
         <p style={{ margin: '24px 0 0', fontSize: 'var(--fs-1)', color: colors.textDim }}>
           {updated
-            ? t(`Uppdaterat ${clock(updated)} · var 60:e sekund`, `Updated ${clock(updated)} · every 60 seconds`)
+            ? t(`Uppdaterat ${clock(updated)} · var 60:e sekund${drive ? ' · körtid © OpenStreetMap' : ''}`, `Updated ${clock(updated)} · every 60 seconds${drive ? ' · driving time © OpenStreetMap' : ''}`)
             : ''}
         </p>
       </>
@@ -633,14 +703,11 @@ export default function PickupPage() {
   }
 
   return (
-    <main style={{ maxWidth: '32rem', margin: '0 auto' }}>
-      <a href="/?utm_source=hamta" style={{ display: 'block', color: colors.text, textDecoration: 'none' }}>
-        <span style={{ display: 'block', fontFamily: fonts.display, fontWeight: 800, fontSize: 'var(--fs-4)', letterSpacing: '-0.035em', paddingBottom: '8px', borderBottom: `2px solid var(--accent-line, ${colors.text})` }}>
-          alltid i tid
-        </span>
-      </a>
+    <main style={{ maxWidth: '32rem', margin: '0 auto', paddingBottom: '96px' }}>
+      <Header linkBase="/" />
+      <ModeTabs active={null} onChange={goTab} hasJourney={false} />
       <h1 className="sr-only">{t(`Hämta vid ${stationName}`, `Pick up at ${stationName}`)}</h1>
-      <div className="hero-card" style={{ marginTop: '18px', padding: '18px', borderRadius: 'var(--radius-card)', backgroundColor: colors.surface, color: colors.text }}>
+      <div className="invert hero-card" style={{ padding: '14px 18px 16px', fontVariantNumeric: 'proportional-nums' }}>
         {body}
       </div>
       <p aria-live="polite" className="sr-only">
