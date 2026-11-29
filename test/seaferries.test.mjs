@@ -104,3 +104,17 @@ test('rederi och hamnnamn', () => {
   assert.equal(portName('EETLL'), 'Tallinn');
   assert.equal(portName('XXABC'), 'XXABC');
 });
+
+test('Helsingfors: Viking och Silja mot Mariehamn går vidare till Stockholm', () => {
+  const data = {
+    portCalls: [
+      { portCallId: 9, portToVisit: 'FIHEL', prevPort: 'FIMHQ', nextPort: 'FIMHQ', vesselName: 'Viking Cinderella', vesselTypeCode: 20, portAreaDetails: [{ eta: '2026-11-30T08:10:00.000Z', etd: '2026-11-30T15:00:00.000Z' }] },
+      { portCallId: 10, portToVisit: 'FIHEL', prevPort: 'EETLL', nextPort: 'EETLL', vesselName: 'Megastar', vesselTypeCode: 20, portAreaDetails: [{ eta: '2026-11-30T07:30:00.000Z', etd: '2026-11-30T08:30:00.000Z' }] },
+    ],
+  };
+  const rows = seaBoard(data, 'FIHEL', 'departures', Date.parse('2026-11-30T07:00:00.000Z'), toLocal);
+  assert.deepEqual(rows.map((r) => [r.destination, r.viaStops, r.scheduledTime]), [
+    ['Tallinn', [], '09:30'],
+    ['Stockholm', ['Mariehamn'], '16:00'],
+  ]);
+});
