@@ -389,19 +389,23 @@ export default function MyTripCard({
         <span style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2, minWidth: 0, flexShrink: 0 }}>
         {/* De tre verktygen hålls ihop på en rad; bara etiketten får brytas. */}
         <span style={{ display: 'inline-flex', flexShrink: 0 }}>
-        {canSpeak && head ? (
+        {/* Alla tre platserna finns alltid kvar, så knapparna står still när talet laddas eller avgångarna uppdateras. */}
+        {(
           <button
             type="button"
             onClick={speak}
+            disabled={!canSpeak || !head}
+            aria-hidden={!canSpeak || !head ? true : undefined}
+            tabIndex={!canSpeak || !head ? -1 : undefined}
             className="row-link"
             aria-label={t('Läs upp nästa avgång', 'Read the next departure aloud')}
             title={t('Läs upp. Säger också till när det är dags att gå.', 'Read aloud. Also tells you when it is time to leave.')}
-            style={iconButton}
+            style={{ ...iconButton, visibility: canSpeak && head ? 'visible' : 'hidden' }}
           >
             <Icon name="speaker" size={18} />
           </button>
-        ) : null}
-        {head ? (
+        )}
+        {(
           // Dela avgången: "Buss 4 mot Radiohuset går 08:16 från Slussen." med länk till tavlan (tillväxtplanen, ändring 1).
           <button
             type="button"
@@ -420,12 +424,15 @@ export default function MyTripCard({
             className="row-link"
             aria-label={shareNote === 'copied' ? t('Länken är kopierad', 'Link copied') : t('Dela avgången', 'Share the departure')}
             title={shareNote === 'copied' ? t('Länken är kopierad', 'Link copied') : t('Dela', 'Share')}
-            style={iconButton}
+            disabled={!head}
+            aria-hidden={!head ? true : undefined}
+            tabIndex={!head ? -1 : undefined}
+            style={{ ...iconButton, visibility: head ? 'visible' : 'hidden' }}
           >
             {shareNote === 'copied' ? <span aria-hidden="true" style={{ fontWeight: 800 }}>✓</span> : <Icon name="share" size={18} />}
           </button>
-        ) : null}
-        {head ? (
+        )}
+        {(
           // Storläget syns som en egen knapp, inte bara som en dold funktion på siffran (juryn, runda 2, punkt 4).
           <button
             type="button"
@@ -433,11 +440,14 @@ export default function MyTripCard({
             className="row-link"
             aria-label={t('Storläge', 'Full screen')}
             title={t('Storläge', 'Full screen')}
-            style={iconButton}
+            disabled={!head}
+            aria-hidden={!head ? true : undefined}
+            tabIndex={!head ? -1 : undefined}
+            style={{ ...iconButton, visibility: head ? 'visible' : 'hidden' }}
           >
             <Icon name="expand" size={18} />
           </button>
-        ) : null}
+        )}
         </span>
         {label(
           auto === 'habit'
