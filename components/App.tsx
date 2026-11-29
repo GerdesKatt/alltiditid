@@ -53,7 +53,7 @@ import { loadFavorites, MAX_FAVORITES, storeFavorites, toggleFavorite } from '..
 import FavoritesBar from './FavoritesBar';
 import MyTripCard from './MyTripCard';
 import { forgetRecent, loadRecentStops, rememberStop } from '../lib/recentStops';
-import { loadMyTrip, nextForTrip, storeMyTrip, tripFrom, type MyTrip } from '../lib/myTrip';
+import { autoNextFrom, loadMyTrip, nextForTrip, storeMyTrip, tripFrom, type MyTrip } from '../lib/myTrip';
 import { boardUrl, takePrefetch } from '../lib/prefetch';
 import type { BoardView } from './DepartureBoard';
 
@@ -942,17 +942,12 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
     // Kortet säger alltid vad det visar ("Nästa tåg", "Nästa buss"), oavsett filter, så att
     // samma tåg inte heter "Nästa tåg" under Alla och "Nästa avgång" under Tåg (juryn, runda 3).
     const byMode = reason === 'next' ? pick.transportMode : undefined;
-    return { trip: tripFrom(pick, selectedStop.id, selectedStop.name), reason, byMode };
+    return { trip: tripFrom(pick, selectedStop.id, selectedStop.name), reason, byMode, pickId: pick.id };
   }, [restored, hasStop, direction, departures, myTrain, planned, myTrip, selectedStop.id, selectedStop.name, selectedStop.shortName, initialStop?.name, habit, walkMin, now, mode]);
   // Samma regel som valet: de avgångar som går om minst en minut (gångtid av).
-  const autoNext = autoTrip
-    ? nextForTrip(
-        autoTrip.trip,
-        walkMin === null ? departures.filter((d) => (parseLocal(d.expectedAt) ?? Infinity) >= now + 60_000) : departures,
-        now,
-        DEPARTED_GRACE_MS
-      )
-    : [];
+  // Kortet börjar på den avgång som valdes, aldrig på en tidigare av samma linje som man inte hinner:
+  // annars stod en borttagen resas "Nu · Hinner inte" kvar överst, som om den fastnat.
+  const autoNext = autoTrip ? autoNextFrom(autoTrip.trip, autoTrip.pickId, departures, now, DEPARTED_GRACE_MS, walkMin === null) : [];
   // Avgången som kortet överst visar, så att tavlans Gå nu gäller samma avgång (N3).
   const focusDepartureId = autoTrip ? autoNext[0]?.id ?? null : myTrip && !planned && myTrip.stopId === selectedStop.id ? tripNext[0]?.id ?? null : null;
   const autoCard = autoTrip ? (

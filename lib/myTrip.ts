@@ -69,3 +69,23 @@ export function nextForTrip(trip: MyTrip, departures: Departure[], now: number, 
     })
     .slice(0, count);
 }
+
+/**
+ * Avgångarna för kortet utan sparad resa: från den avgång som valdes och framåt. En tidigare
+ * avgång av samma linje som man inte hinner visas inte överst, även om den inte gått än.
+ * Utan gångtid räknas bara de som går om minst en minut, samma regel som valet.
+ */
+export function autoNextFrom(
+  trip: MyTrip,
+  pickId: string,
+  departures: Departure[],
+  now: number,
+  graceMs: number,
+  walkOff: boolean,
+  count = 3
+): Departure[] {
+  const list = walkOff ? departures.filter((d) => (parseLocal(d.expectedAt) ?? Infinity) >= now + 60_000) : departures;
+  const all = nextForTrip(trip, list, now, graceMs, Infinity);
+  const at = all.findIndex((d) => d.id === pickId);
+  return (at > 0 ? all.slice(at) : all).slice(0, count);
+}
