@@ -8,7 +8,8 @@
     "build": "next build",
     "start": "next start",
     "test": "TZ=Europe/Stockholm node --test test/*.test.mjs",
-    "adresser": "node scripts/build-addresses.mjs"
+    "adresser": "node scripts/build-addresses.mjs",
+    "gatunamn": "node scripts/build-streets.mjs"
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^5.3.0",

@@ -14,6 +14,7 @@ import { destinationCandidates, longFirstWalk, mapTrips, mergeStarts, minusMinut
 import { stockholmClock, stockholmDay } from '../../lib/sweTime.mjs';
 import { SURE, geoapifyPlaces, kmBetween, photonPlaces, placeScore, rankPlaces, splitAddress } from '../../lib/places.mjs';
 import { findInShard, shardKey } from '../../lib/addressBook.mjs';
+import { correctName, correctQuery, correctionTarget, prepareNames, shardsFor, vowelShardsFor } from '../../lib/spelling.mjs';
 import { trafficForCounty } from '../../lib/countyTraffic.mjs';
 import { foldPlace } from '../../lib/transferMatch.mjs';
 import { allowedLicense, nearestStation, systemsNear } from '../../lib/mobility.mjs';
@@ -1717,6 +1718,23 @@ async function handleFerryBoard(url, keys) {
 async function handleSearch(url, keys, context) {
   const q = (url.searchParams.get('q') || '').trim();
   if (q.length < 2) return jsonResponse({ stops: [] });
+  const first = await searchStops(q, keys, context);
+  // Inga träffar: kanske felstavat ("frungen", "hgrstn"). Rätta mot namnlistan och sök igen.
+  if (first.status === 200 && q.length >= 4) {
+    const body = await first.clone().json().catch(() => null);
+    if (body && Array.isArray(body.stops) && body.stops.length === 0) {
+      const fix = await spellFix(q, context && context.env);
+      if (fix) {
+        const again = await searchStops(fix.text, keys, context);
+        const more = again.status === 200 ? await again.json().catch(() => null) : null;
+        if (more && Array.isArray(more.stops) && more.stops.length) return jsonResponse({ stops: more.stops, corrected: fix.text });
+      }
+    }
+  }
+  return first;
+}
+
+async function searchStops(q, keys, context) {
 
   if (keys.realtime) {
     try {
@@ -1949,12 +1967,51 @@ async function addressInTown(addr, env, context, rr) {
   return { town, places: [...(await fromRrP), ...places] };
 }
 
-/** GET action=places&q=…[&lat=&lon=]: platser och adresser till förslagen under "Vart ska du?". */
-async function handlePlaces(url, env, context) {
-  const q = (url.searchParams.get('q') || '').trim().slice(0, 80);
-  const lat = Number(url.searchParams.get('lat'));
-  const lon = Number(url.searchParams.get('lon'));
-  const bias = inSweden(lat, lon) ? { lat, lon } : null;
+// Sveriges gatunamn, orter och hållplatser (public/gatunamn/, byggda av scripts/build-streets.mjs
+// från OpenStreetMap), för att rätta slarvig stavning innan geokodarna frågas: "Hjämlsjvgn" →
+// Hjälmsjövägen. Läses via ASSETS som adressfilerna, så det kostar inga anrop.
+const nameCache = new Map();
+
+async function nameShardList(key, env) {
+  let list = nameCache.get(key);
+  if (list !== undefined) return list;
+  list = [];
+  try {
+    const res = await env.ASSETS.fetch(new Request(`https://assets.local/gatunamn/${key}.json`));
+    if (res.ok) list = prepareNames(await res.json());
+  } catch {
+    list = [];
+  }
+  if (nameCache.size > 120) nameCache.clear();
+  nameCache.set(key, list);
+  return list;
+}
+
+/**
+ * Sökningen med rättad stavning och utskrivna förkortningar, eller null om inget ändras.
+ * "hjämlsjvgn 4 älvsjö" → { text: "Hjälmsjövägen 4 älvsjö", cost }.
+ */
+async function spellFix(q, env) {
+  const target = correctionTarget(q);
+  let prepared = [];
+  const canRead = Boolean(env && env.ASSETS && typeof env.ASSETS.fetch === 'function');
+  if (target && canRead) prepared = (await Promise.all(shardsFor(target.word).map((k) => nameShardList(k, env)))).flat();
+  // Ingen träff och vokalen efter första bokstaven fattas ("hgrstnsvgn"): leta i filerna med en vokal där.
+  if (target && canRead && correctName(target.word, prepared, 1).length === 0) {
+    const more = vowelShardsFor(target.word);
+    if (more.length) prepared = prepared.concat((await Promise.all(more.map((k) => nameShardList(k, env)))).flat());
+  }
+  return correctQuery(q, (w) => correctName(w, prepared));
+}
+
+/** Lika säker som rättningen: ett tydligt namn (få fel) får vara säkert, annars frågar appen. */
+function trustFix(ranked, fix) {
+  if (!fix || (fix.cost <= 1.5 && !fix.unclear)) return ranked;
+  return ranked.map((p) => ({ ...p, score: Math.min(p.score, SURE - 0.05) }));
+}
+
+/** Platserna för en sökning: geokodaren, Lantmäteriets adresser och "gata nr ort" nära orten. */
+async function placesFor(q, env, context, bias) {
   const [data, book] = await Promise.all([lookupPlaces(q, env, context, bias), addressBook(q, env).catch(() => [])]);
   let ranked = rankPlaces(q, [...book, ...data.places], { near: bias });
   const addr = splitAddress(q);
@@ -1962,7 +2019,30 @@ async function handlePlaces(url, env, context) {
     const more = await addressInTown(addr, env, context, null);
     if (more.town) ranked = rankPlaces(q, [...book, ...data.places, ...more.places], { town: more.town });
   }
-  return jsonResponse({ places: ranked.slice(0, 5).map(({ source, ...p }) => p), source: data.source }, 200, {
+  return { ranked, source: data.source };
+}
+
+/** GET action=places&q=…[&lat=&lon=]: platser och adresser till förslagen under "Vart ska du?". */
+async function handlePlaces(url, env, context) {
+  const q = (url.searchParams.get('q') || '').trim().slice(0, 80);
+  const lat = Number(url.searchParams.get('lat'));
+  const lon = Number(url.searchParams.get('lon'));
+  const bias = inSweden(lat, lon) ? { lat, lon } : null;
+  let { ranked, source } = await placesFor(q, env, context, bias);
+  let corrected = '';
+  // Inget säkert: kanske slarvigt skrivet. Rätta stavningen och sök en gång till (cachas som vanligt).
+  if (!(ranked[0] && ranked[0].score >= SURE)) {
+    const fix = await spellFix(q, env);
+    if (fix) {
+      const again = await placesFor(fix.text, env, context, bias);
+      if (again.ranked.length && (!ranked[0] || again.ranked[0].score > ranked[0].score)) {
+        ranked = trustFix(again.ranked, fix);
+        source = again.source || source;
+        corrected = fix.text;
+      }
+    }
+  }
+  return jsonResponse({ places: ranked.slice(0, 5).map(({ source: _s, ...p }) => p), source, ...(corrected ? { corrected } : {}) }, 200, {
     'Cache-Control': 'public, max-age=3600',
   });
 }
@@ -2030,7 +2110,19 @@ async function addressBook(text, env) {
  * near (där man står) används bara för att välja den närmaste av lika bra träffar
  * och skickas inte till platssökningen.
  */
-async function findPlace(to, { rr, env, context, near = null }) {
+async function findPlace(to, opts) {
+  const found = await findPlaceAs(to, opts);
+  if (found.sure) return found;
+  // Inget säkert: kanske slarvigt skrivet ("Hjämlsjvgn"). Rätta stavningen och leta en gång till.
+  const fix = await spellFix(to, opts.env);
+  if (!fix) return found;
+  const again = await findPlaceAs(fix.text, opts);
+  if (!again.best || (found.best && found.ranked[0] && again.ranked[0] && again.ranked[0].score <= found.ranked[0].score)) return found;
+  const ranked = trustFix(again.ranked, fix);
+  return { ...again, ranked, best: again.best, sure: again.sure && Boolean(ranked[0] && ranked[0].score >= SURE), corrected: fix.text };
+}
+
+async function findPlaceAs(to, { rr, env, context, near = null }) {
   // Lantmäteriets adresser först: rätt hus i rätt ort är säkert, och då behövs inga fler anrop.
   const book = await addressBook(to, env);
   if (book.length) {

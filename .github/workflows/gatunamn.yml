@@ -1,0 +1,55 @@
+name: Gatunamn
+
+# Bygger listan med Sveriges gatunamn, orter och hållplatsnamn (public/gatunamn/) från
+# OpenStreetMap (Geofabriks Sverigefil), så att sökningen kan rätta felstavningar ("Hjämlsjvgn" →
+# Hjälmsjövägen). Gratis, ett län i taget. Körningen ändrar inget i repot: filerna läggs
+# som en nedladdning (artifact) under körningen och läggs in med en vanlig PR.
+# Kör för hand under Actions → Gatunamn → Run workflow.
+
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [main]
+    paths:
+      - scripts/build-streets.mjs
+      - .github/workflows/gatunamn.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gatunamn-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bygg:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      # Overpass orkar inte med Stockholms län, så hela Sverige hämtas som fil från Geofabrik
+      # (gratis, cirka 700 MB) och de namngivna gatorna, orterna och hållplatserna plockas ut.
+      - name: Hämta Sverige från OpenStreetMap (Geofabrik)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
+          curl -sSfL -o se.osm.pbf https://download.geofabrik.de/europe/sweden-latest.osm.pbf
+          osmium tags-filter -R se.osm.pbf w/highway n/place n/public_transport n/highway=bus_stop n/railway=station,halt,tram_stop -o namn.osm.pbf
+          osmium cat -f opl namn.osm.pbf -o namn.opl
+          ls -lh se.osm.pbf namn.opl
+      - name: Bygg namnlistan
+        run: node scripts/build-streets.mjs namn.opl
+      # Samma filer packade i loggen också, för den som inte kan hämta nedladdningen.
+      - name: Filerna som text (tar.gz, base64)
+        run: |
+          echo "GATUNAMN-START"
+          tar czf - public/gatunamn | base64 -w 0
+          echo
+          echo "GATUNAMN-SLUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gatunamn
+          path: public/gatunamn
+          retention-days: 14
