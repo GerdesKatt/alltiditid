@@ -8,6 +8,7 @@ import { parseStockholm } from '../lib/sweTime.mjs';
 import type { Flight } from '../lib/types';
 import { airportByIata } from '../lib/flights.mjs';
 import { AIRPORT_PICKUP, exitMinutes, readFlightLink } from '../lib/pickupSpots.mjs';
+import { eventText, type RoadEvent } from '../lib/roadEventText';
 import { PICKUP_MARGIN, clock, earlierNotice, leaveByMs, leaveStage, steadyNext, type Steady } from '../lib/leaveBy.mjs';
 
 type Part = { scheduled: string; estimated?: string; actual?: string; delay: number };
@@ -15,29 +16,8 @@ type Stop = { name: string; signature?: string; arrival?: Part; departure?: Part
 type Journey = { number: string; date: string; product?: string; operator?: string; position?: string; stops: Stop[] };
 type Point = { lat: number; lon: number };
 type Place = { name: string; detail?: string; lat?: number; lon?: number };
-type RoadEvent = { id: string; kind: string; severity: number; road: string; place: string; lanes: number };
 type Drive = { minutes: number; delayMin: number | null; events: RoadEvent[]; checkedAt: string | null };
 
-const EVENT_NAME: Record<string, [string, string]> = {
-  accident: ['Olycka', 'Accident'],
-  obstacle: ['Hinder', 'Obstruction'],
-  roadwork: ['Vägarbete', 'Roadworks'],
-  restriction: ['Begränsning', 'Restriction'],
-  info: ['Trafikinformation', 'Traffic notice'],
-  ferry: ['Färja', 'Ferry'],
-};
-
-/** "Olycka på väg 73, Handen. 1 körfält avstängt." Neutral text, ingen gissning om kö. */
-function eventText(ev: RoadEvent, lang: string) {
-  const en = lang === 'en';
-  const [sv, eng] = EVENT_NAME[ev.kind] || EVENT_NAME.info;
-  const num = ev.road.replace(/^väg\s*/i, '').trim();
-  const roadName = !num ? '' : /^E\s?\d/i.test(num) ? num.toUpperCase().replace(/\s/g, '') : `${en ? 'road' : 'väg'} ${num}`;
-  const road = roadName ? `${en ? ' on' : ' på'} ${roadName}` : '';
-  const place = ev.place ? `, ${ev.place.replace(/[.\s]+$/, '')}` : '';
-  const lanes = ev.lanes > 0 ? (en ? ` ${ev.lanes} lane${ev.lanes > 1 ? 's' : ''} closed.` : ` ${ev.lanes} körfält avstängt.`) : '';
-  return `${en ? eng : sv}${road}${place}.${lanes}`;
-}
 
 const TRAIN_REFRESH_MS = 60_000;
 const FLIGHT_REFRESH_MS = 120_000;
