@@ -5,7 +5,8 @@ import type { Flight, SecurityQueue } from '../lib/types';
 import type { MyFlight } from '../lib/myFlight';
 import { airportByIata } from '../lib/flights.mjs';
 import { gatePlan, gateStage, queueNowFor, typicalQueueFor } from '../lib/gateTime.mjs';
-import { stockholmMinute } from '../lib/sweTime.mjs';
+import { parseStockholm, stockholmMinute } from '../lib/sweTime.mjs';
+import { clock, earlierNotice, steadyNext, type Steady } from '../lib/leaveBy.mjs';
 import { flightStatus, useLang } from '../lib/i18n';
 import { parseLocal } from '../lib/lineFormat';
 import { colors, fonts } from './styles';
@@ -73,6 +74,15 @@ export default function MyFlightCard({ saved, now, onRemove }: { saved: MyFlight
   }, [needTypical, saved.airport, day, terminal]);
   const usingTypical = queueNow === null && !soon && typical !== null;
   const plan = f ? gatePlan(f, saved.airport, queueNow ?? (usingTypical ? typical : null)) : null;
+  // Samma regel som Hämta och Min resa (lib/leaveBy.mjs): en tidigare tid direkt, en senare
+  // först när den legat fast i två hämtningar, ingen skillnad under 3 min.
+  const candidate = plan ? parseStockholm(plan.atSecurityAt) : null;
+  const [steady, setSteady] = useState<Steady | null>(null);
+  useEffect(() => {
+    if (candidate !== null) setSteady((s) => steadyNext(s, candidate, Date.now()));
+  }, [candidate]);
+  const atSecurity = steady ? clock(steady.shownMs) : plan?.atSecurity || '';
+  const earlier = earlierNotice(steady, now);
   const gateStatus = f ? flightStatus(f.gateText, lang) : '';
   // Samma regel som på Flyg: ingen security-tid som redan passerat (UX-revisionen, fynd 1).
   const stage = f ? gateStage(f, plan, stockholmMinute(now)) : 'ok';
@@ -151,8 +161,13 @@ export default function MyFlightCard({ saved, now, onRemove }: { saved: MyFlight
                 </div>
               ) : null}
               <div style={{ fontWeight: 700, marginTop: '6px' }}>
-                {t('Var vid security senast', 'Be at security by')} {plan.atSecurity}
+                {t('Var vid security senast', 'Be at security by')} {atSecurity}
               </div>
+              {earlier !== null ? (
+                <div role="status" style={{ color: colors.amber, fontWeight: 700 }}>
+                  {t(`Tidigare än nyss, var ${clock(earlier)}.`, `Earlier than before, was ${clock(earlier)}.`)}
+                </div>
+              ) : null}
               <div>
                 {gateStatus ? <strong style={{ color: colors.amber }}>{gateStatus} · </strong> : null}
                 {t('Boarding ca', 'Boarding ~')} {plan.boarding} · {t('gaten stänger ca', 'gate closes ~')} {plan.gateCloses}

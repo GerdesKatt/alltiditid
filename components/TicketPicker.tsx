@@ -3,8 +3,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { colors, textInput } from './styles';
 import { useLang } from '../lib/i18n';
 import { AIRPORTS, foldSearch } from '../lib/flights.mjs';
-import { typicalQueueFor } from '../lib/gateTime.mjs';
-import { stockholmDay } from '../lib/sweTime.mjs';
+import { queueNowFor, typicalQueueFor } from '../lib/gateTime.mjs';
+import { parseStockholm, stockholmDay } from '../lib/sweTime.mjs';
 import { alightFor, boardFor, flightMargin, isBigStation, parseTicket, trainMargin, type Anchor, type FlightMargin } from '../lib/ticket.mjs';
 import type { Flight } from '../lib/types';
 
@@ -70,6 +70,7 @@ export default function TicketPicker({ goal, onAnchor, near = null }: Props) {
   const [boardTouched, setBoardTouched] = useState(false);
   const [flight, setFlight] = useState<Flight | null>(null);
   const [queue, setQueue] = useState<number | null>(null);
+  const [queueLive, setQueueLive] = useState(false);
   // Hittades inte (annan dag, annat bolag): skriv in tiden från biljetten.
   const [manual, setManual] = useState(false);
   const [manualFrom, setManualFrom] = useState('');
@@ -159,10 +160,28 @@ export default function TicketPicker({ goal, onAnchor, near = null }: Props) {
   // Säkerhetskön som den brukar vara timmen före avgång (Swedavias öppna kötider).
   const hasQueues = Boolean(SWEDISH_AIRPORTS.find((a) => a.iata === airport)?.waitTimes);
   const flightTime = flight ? flight.scheduledAt : manual && isFlight && manualTime ? `${date}T${manualTime}` : '';
+  // Inom tre timmar före avgång: kön som den är just nu (juryn 29 nov 2026), annars som den brukar vara.
+  const flightMs = flightTime ? parseStockholm(flightTime) : null;
+  const queueSoon = flightMs !== null && flightMs - Date.now() < 3 * 3600_000 && flightMs > Date.now();
   useEffect(() => {
     setQueue(null);
+    setQueueLive(false);
     if (!isFlight || !hasQueues || !flightTime) return;
     let active = true;
+    if (queueSoon) {
+      fetch(`/api/trafik?action=waittimes&airport=${airport}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (!active) return;
+          const now = queueNowFor(d && Array.isArray(d.queues) ? d.queues : [], flight?.terminal || '');
+          setQueue(now);
+          setQueueLive(now !== null);
+        })
+        .catch(() => undefined);
+      return () => {
+        active = false;
+      };
+    }
     fetch(`/api/trafik?action=queueforecast&airport=${airport}&date=${flightTime.slice(0, 10)}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => active && setQueue(typicalQueueFor(d, { id: '', flightId: '', scheduledTime: '', status: 'on-time', scheduledAt: flightTime, expectedAt: flightTime, terminal: flight?.terminal || '' })))
@@ -170,7 +189,7 @@ export default function TicketPicker({ goal, onAnchor, near = null }: Props) {
     return () => {
       active = false;
     };
-  }, [isFlight, hasQueues, airport, flightTime, flight?.terminal]);
+  }, [isFlight, hasQueues, airport, flightTime, flight?.terminal, queueSoon]);
 
   const departing = useMemo(() => (train ? train.stops.map((s, i) => ({ s, i })).filter(({ s }) => s.departure) : []), [train]);
 
@@ -469,8 +488,8 @@ export default function TicketPicker({ goal, onAnchor, near = null }: Props) {
             <span style={{ display: 'block', color: colors.textDim }}>
               {result.fm
                 ? t(
-                    `${result.fm.minutes} min före: boarding ${result.fm.boarding} min före avgång, ${result.fm.walk} min till gaten, säkerhetskö ${result.fm.queueKnown ? 'som den brukar vara' : 'ca'} ${result.fm.queue} min, ${result.fm.toSecurity} min in från tåg eller buss${result.fm.bags ? `, ${result.fm.bags} min för bagaget` : ''}. Uppskattat.`,
-                    `${result.fm.minutes} min early: boarding ${result.fm.boarding} min before departure, ${result.fm.walk} min to the gate, security ${result.fm.queueKnown ? 'as usual' : 'about'} ${result.fm.queue} min, ${result.fm.toSecurity} min in from the train or bus${result.fm.bags ? `, ${result.fm.bags} min for bag drop` : ''}. Estimated.`
+                    `${result.fm.minutes} min före: boarding ${result.fm.boarding} min före avgång, ${result.fm.walk} min till gaten, säkerhetskö ${queueLive ? 'just nu' : result.fm.queueKnown ? 'som den brukar vara' : 'ca'} ${result.fm.queue} min, ${result.fm.toSecurity} min in från tåg eller buss${result.fm.bags ? `, ${result.fm.bags} min för bagaget` : ''}. Uppskattat.`,
+                    `${result.fm.minutes} min early: boarding ${result.fm.boarding} min before departure, ${result.fm.walk} min to the gate, security ${queueLive ? 'right now' : result.fm.queueKnown ? 'as usual' : 'about'} ${result.fm.queue} min, ${result.fm.toSecurity} min in from the train or bus${result.fm.bags ? `, ${result.fm.bags} min for bag drop` : ''}. Estimated.`
                   )
                 : result.why}
             </span>
