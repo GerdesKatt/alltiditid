@@ -60,8 +60,9 @@ test('bara aktiva händelser, och små vägarbeten räknas inte', () => {
   );
   assert.deepEqual(
     events.map((e) => e.id),
-    ['a', 'stort', 'tills-vidare']
+    ['a', 'stort', 'tills-vidare', 'farja']
   );
+  assert.equal(events[3].kind, 'ferry');
   assert.equal(events[0].kind, 'accident');
   assert.equal(events[1].lanes, 1);
 });

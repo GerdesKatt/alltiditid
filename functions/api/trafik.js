@@ -24,6 +24,7 @@ import { summarize } from '../../lib/punctuality.mjs';
 import { rainSoon, smhiUrls } from '../../lib/rain.mjs';
 import { weeklyStats } from '../../lib/usage.mjs';
 import { MAX_DRIVE_KM, crowKm, parseRoute, roundPoint } from '../../lib/drive.mjs';
+import { CAMERA_MAX_M, FERRY_EVENT_M, WEATHER_MAX_M, ferryRouteLines, nearestTo, parseCameras, parseWeather, routeForHarbor } from '../../lib/ferryRoad.mjs';
 import { delayAlong, eventsAlong, parseSituations, parseTravelTimes, routeLine, thinLine } from '../../lib/roadEvents.mjs';
 import { statsHtml } from '../../lib/statsPage.mjs';
 
@@ -4003,7 +4004,7 @@ export async function onRequest(context) {
 }
 
 
-const ROAD_EVENT_TYPES = ['Olycka', 'Hinder', 'Vägarbete', 'Restriktion', 'Viktig trafikinformation'];
+const ROAD_EVENT_TYPES = ['Olycka', 'Hinder', 'Vägarbete', 'Restriktion', 'Viktig trafikinformation', 'Färjor'];
 const ROAD_EVENT_INCLUDE = [
   'Deviation.Id',
   'Deviation.MessageType',
@@ -4038,7 +4039,7 @@ async function trafikverketList(key, objecttype, query) {
 }
 
 /** Hämtar en lista för hela landet ur cachen, eller från Trafikverket och sparar den i två minuter. */
-async function cachedRoadList(name, load, context) {
+async function cachedRoadList(name, load, context, seconds = ROAD_CACHE_SECONDS) {
   const cacheKey = new Request(`https://cache.alltiditid.se/trafikverket/${name}`);
   const cached = await cacheGet(cacheKey);
   if (cached) {
@@ -4052,7 +4053,7 @@ async function cachedRoadList(name, load, context) {
   if (!list) return [];
   await cachePut(
     cacheKey,
-    new Response(JSON.stringify(list), { headers: { 'Cache-Control': `max-age=${ROAD_CACHE_SECONDS}` } }),
+    new Response(JSON.stringify(list), { headers: { 'Cache-Control': `max-age=${seconds}` } }),
     context
   );
   return list;
@@ -4062,7 +4063,7 @@ async function cachedRoadList(name, load, context) {
 async function fetchRoadEvents(key, context) {
   if (!key) return [];
   return cachedRoadList(
-    'situation-v1',
+    'situation-v2',
     async () => {
       const types = ROAD_EVENT_TYPES.map((v) => `<EQ name="Deviation.MessageType" value="${v}" />`).join('');
       const filter = `<FILTER><AND><OR>${types}</OR><OR><GT name="Deviation.EndTime" value="$now" /><EQ name="Deviation.ValidUntilFurtherNotice" value="true" /></OR></AND></FILTER>`;
@@ -4087,6 +4088,80 @@ async function fetchTravelTimes(key, context) {
       return list ? parseTravelTimes(list).map((seg) => ({ ...seg, line: thinLine(seg.line, 40) })) : null;
     },
     context
+  );
+}
+
+/** Vägfärjornas leder som linjer, cachade ett dygn. */
+async function fetchFerryRouteLines(key, context) {
+  if (!key) return [];
+  return cachedRoadList(
+    'ferry-lines-v1',
+    async () => {
+      const list = await trafikverketList(key, 'FerryRoute', '<QUERY objecttype="FerryRoute" schemaversion="1.2" limit="200" />');
+      return list ? ferryRouteLines(list).map((r) => ({ ...r, line: thinLine(r.line, 60) })) : null;
+    },
+    context,
+    STATION_LIST_CACHE_SECONDS
+  );
+}
+
+/** Trafikverkets vägkameror i hela landet, cachade tio minuter. */
+async function fetchCameras(key, context) {
+  if (!key) return [];
+  return cachedRoadList(
+    'cameras-v1',
+    async () => {
+      const list = await trafikverketList(key, 'Camera', '<QUERY objecttype="Camera" schemaversion="1" limit="10000"><FILTER><EQ name="Active" value="true" /></FILTER></QUERY>');
+      return list ? parseCameras(list) : null;
+    },
+    context,
+    600
+  );
+}
+
+/** Vägväderstationerna i hela landet, cachade tio minuter. Nya objekttypen först, sedan den äldre. */
+async function fetchRoadWeather(key, context) {
+  if (!key) return [];
+  return cachedRoadList(
+    'roadweather-v1',
+    async () => {
+      const now = await trafikverketList(key, 'WeatherMeasurepoint', '<QUERY objecttype="WeatherMeasurepoint" schemaversion="2.1" limit="5000" />');
+      const parsed = now ? parseWeather(now) : [];
+      if (parsed.length) return parsed;
+      const old = await trafikverketList(key, 'WeatherStation', '<QUERY objecttype="WeatherStation" schemaversion="1" limit="5000" />');
+      return old ? parseWeather(old) : null;
+    },
+    context,
+    600
+  );
+}
+
+/**
+ * GET action=ferryroad&harbor=<id>: kamerabild, vägväder och störningar vid ett färjeläge.
+ * Allt kommer ur listor för hela landet, så antalet anrop beror inte på antalet användare.
+ */
+async function handleFerryRoad(url, env, context) {
+  const harbor = String(url.searchParams.get('harbor') || '').replace(/^fv:/, '');
+  if (!/^\d{1,9}$/.test(harbor)) return jsonResponse({ error: 'Okänt färjeläge.' }, 400);
+  const key = env && env.TRAFIKVERKET_API_KEY;
+  if (!key) return jsonResponse({ camera: null, weather: null, events: [] }, 200, { 'Cache-Control': 'public, max-age=300' });
+  const route = routeForHarbor(await fetchFerryRouteLines(key, context), harbor);
+  if (!route) return jsonResponse({ camera: null, weather: null, events: [] }, 200, { 'Cache-Control': 'public, max-age=300' });
+  const [cameras, weather, events] = await Promise.all([fetchCameras(key, context), fetchRoadWeather(key, context), fetchRoadEvents(key, context)]);
+  const camera = nearestTo(route.line, cameras, CAMERA_MAX_M);
+  const station = nearestTo(route.line, weather, WEATHER_MAX_M);
+  return jsonResponse(
+    {
+      route: route.name,
+      camera: camera ? { name: camera.name, url: camera.url, at: Number.isFinite(Date.parse(camera.at)) ? stockholmClock(Date.parse(camera.at)) : null } : null,
+      weather: station
+        ? { name: station.name, air: station.air, road: station.road, wind: station.wind, at: station.at && Number.isFinite(Date.parse(station.at)) ? stockholmClock(Date.parse(station.at)) : null }
+        : null,
+      events: eventsAlong(route.line, events, FERRY_EVENT_M),
+      checkedAt: stockholmClock(Date.now()),
+    },
+    200,
+    { 'Cache-Control': 'public, max-age=120' }
   );
 }
 
@@ -4197,6 +4272,7 @@ async function route(context) {
     if (action === 'punctuality') return await handlePunctuality(url, env, context);
     if (action === 'rain') return await handleRain(url, context);
     if (action === 'drive') return await handleDrive(request, env, context);
+    if (action === 'ferryroad') return await handleFerryRoad(url, env, context);
   } catch {
     return jsonResponse({ error: 'Ett fel uppstod vid hämtning av flygdata.' }, 500);
   }

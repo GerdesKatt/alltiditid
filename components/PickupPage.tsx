@@ -5,6 +5,9 @@ import { useLang } from '../lib/i18n';
 import { trainPosition } from '../lib/lang';
 import { track } from '../lib/track';
 import { parseStockholm } from '../lib/sweTime.mjs';
+import type { Flight } from '../lib/types';
+import { airportByIata } from '../lib/flights.mjs';
+import { AIRPORT_PICKUP, exitMinutes, readFlightLink } from '../lib/pickupSpots.mjs';
 import { PICKUP_MARGIN, clock, earlierNotice, leaveByMs, leaveStage, steadyNext, type Steady } from '../lib/leaveBy.mjs';
 
 type Part = { scheduled: string; estimated?: string; actual?: string; delay: number };
@@ -21,6 +24,7 @@ const EVENT_NAME: Record<string, [string, string]> = {
   roadwork: ['Vägarbete', 'Roadworks'],
   restriction: ['Begränsning', 'Restriction'],
   info: ['Trafikinformation', 'Traffic notice'],
+  ferry: ['Färja', 'Ferry'],
 };
 
 /** "Olycka på väg 73, Handen. 1 körfält avstängt." Neutral text, ingen gissning om kö. */
@@ -36,6 +40,7 @@ function eventText(ev: RoadEvent, lang: string) {
 }
 
 const TRAIN_REFRESH_MS = 60_000;
+const FLIGHT_REFRESH_MS = 120_000;
 // Var tredje minut: vägen cachas tio minuter på servern, händelser och kö två minuter.
 const DRIVE_REFRESH_MS = 3 * 60_000;
 
@@ -69,6 +74,8 @@ function arrivalMs(j: Journey, stop: Stop): number | null {
 export default function PickupPage() {
   const { lang, t } = useLang();
   const [link, setLink] = useState<ReturnType<typeof readLink>>(null);
+  const [flightLink, setFlightLink] = useState<ReturnType<typeof readFlightLink>>(null);
+  const [flight, setFlight] = useState<Flight | null>(null);
   const [bad, setBad] = useState(false);
   const [journey, setJourney] = useState<Journey | null>(null);
   const [error, setError] = useState('');
@@ -89,7 +96,9 @@ export default function PickupPage() {
 
   useEffect(() => {
     const l = readLink();
+    const fl = l ? null : readFlightLink(new URLSearchParams(window.location.search));
     if (l) setLink(l);
+    else if (fl) setFlightLink(fl);
     else setBad(true);
     track('funktion', 0, 'hamta_oppnad');
   }, []);
@@ -126,19 +135,57 @@ export default function PickupPage() {
     };
   }, [link]);
 
+  // Flyget, från flygplatsens ankomsttavla varannan minut (samma källa som fliken Flyg).
+  useEffect(() => {
+    if (!flightLink) return;
+    let alive = true;
+    async function load() {
+      try {
+        const res = await fetch(`/api/trafik?action=flights&airport=${flightLink!.airport}&direction=arrivals`);
+        const data = await res.json();
+        if (!alive) return;
+        const f = Array.isArray(data.flights)
+          ? (data.flights as Flight[]).find((x) => x.flightId.replace(/\s+/g, '') === flightLink!.flightId && x.scheduledAt.slice(0, 16) === flightLink!.scheduledAt)
+          : null;
+        if (!f) {
+          setError(res.ok ? 'notfound' : 'net');
+          return;
+        }
+        setFlight(f);
+        setError('');
+        setUpdated(Date.now());
+      } catch {
+        if (alive) setError('net');
+      }
+    }
+    load();
+    const timer = setInterval(() => {
+      if (!document.hidden) load();
+    }, FLIGHT_REFRESH_MS);
+    const tick = setInterval(() => setNow(Date.now()), 15_000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+      clearInterval(tick);
+    };
+  }, [flightLink]);
+  const landsMs = flight ? parseStockholm(flight.expectedAt) : null;
+  const exitMin = exitMinutes(flight);
+  const airportName = flightLink ? airportByIata(flightLink.airport)?.short || flightLink.airport : '';
+
   const stop = journey && link ? journey.stops.find((s) => s.signature === link.signature) || journey.stops.find((s) => s.name === link.name) || null : null;
-  const stationName = stop?.name || link?.name || '';
+  const stationName = stop?.name || link?.name || airportName;
   const part = stop?.arrival || stop?.departure;
   const shown = part ? part.actual || part.estimated || part.scheduled : '';
   const delay = part?.delay && part.delay > 0 ? Math.round(part.delay) : 0;
   const live = Boolean(part?.estimated || part?.actual);
   const arrived = Boolean(part?.actual) || Boolean(stop?.passed);
-  const targetMs = journey && stop ? arrivalMs(journey, stop) : null;
+  const targetMs = flightLink ? (landsMs !== null ? landsMs + exitMin * 60_000 : null) : journey && stop ? arrivalMs(journey, stop) : null;
   const over = targetMs !== null && now - targetMs > 6 * 3600_000;
   const trainName = journey ? [journey.product, journey.number].filter(Boolean).join(' ') : link ? `${t('Tåg', 'Train')} ${link.number}` : '';
 
   // Körtid från platsen till stationen, om igen var tionde minut (servern cachar).
-  const to = stop && Number.isFinite(stop.lat) && Number.isFinite(stop.lon) ? { lat: stop.lat as number, lon: stop.lon as number } : null;
+  const to = flightLink ? AIRPORT_PICKUP[flightLink.airport] || null : stop && Number.isFinite(stop.lat) && Number.isFinite(stop.lon) ? { lat: stop.lat as number, lon: stop.lon as number } : null;
   const toKey = to ? `${to.lat},${to.lon}` : '';
   useEffect(() => {
     if (!origin || !to) return;
@@ -179,7 +226,8 @@ export default function PickupPage() {
   }, [origin?.lat, origin?.lon, toKey]);
 
   // Klockslaget, med samma regel som Min resa och Flyg: tidigare direkt, senare först när det ligger fast.
-  const candidate = targetMs !== null && drive ? leaveByMs({ targetMs, travelMin: drive.minutes + (drive.delayMin || 0), marginMin: PICKUP_MARGIN.station }) : null;
+  const marginMin = flightLink ? PICKUP_MARGIN.airport : PICKUP_MARGIN.station;
+  const candidate = targetMs !== null && drive ? leaveByMs({ targetMs, travelMin: drive.minutes + (drive.delayMin || 0), marginMin }) : null;
   useEffect(() => {
     if (candidate === null) return;
     setSteady((s) => steadyNext(s, candidate, Date.now()));
@@ -304,79 +352,16 @@ export default function PickupPage() {
     </a>
   );
 
-  let body: React.ReactNode;
-  if (bad) {
-    body = <p>{t('Länken är inte hel. Be den som skickade den att dela igen.', 'The link is incomplete. Ask the sender to share it again.')}</p>;
-  } else if (!journey && error) {
-    body = (
-      <p>
-        {error === 'net'
-          ? t('Kunde inte hämta tåget just nu. Sidan försöker igen.', 'Could not fetch the train right now. Trying again.')
-          : t(`Hittade inget tåg ${link?.number} den dagen.`, `Found no train ${link?.number} that day.`)}
-      </p>
-    );
-  } else if (!journey || !link) {
-    body = <p style={{ color: colors.textDim }}>{t('Hämtar tåget…', 'Loading the train…')}</p>;
-  } else if (over) {
-    body = (
+  const driveSection = (
       <>
-        <p>{t('Den här resan är slut.', 'This trip has ended.')}</p>
-        {homeLink}
-      </>
-    );
-  } else if (!stop) {
-    body = <p>{t(`Tåget stannar inte i ${link.name} i dag.`, `The train doesn't stop at ${link.name} today.`)}</p>;
-  } else if (stop.cancelled) {
-    body = (
-      <p style={{ color: colors.amber, fontWeight: 700 }}>
-        {t(`${trainName} är inställt till ${stationName}. Hör av dig till den du skulle hämta.`, `${trainName} is cancelled to ${stationName}. Check with the person you are picking up.`)}
-      </p>
-    );
-  } else if (arrived) {
-    body = (
-      <>
-        <p style={{ ...big, fontSize: 'clamp(40px, 12vw, 64px)' }}>{t('Framme', 'Arrived')} {shown}</p>
-        <p style={{ margin: '8px 0 20px' }}>{stop.track ? `${t('Spår', 'Track')} ${stop.track}.` : ''}</p>
-        {homeLink}
-      </>
-    );
-  } else {
-    const status = live
-      ? delay
-        ? t(`Beräknas ${shown} (+${delay}).`, `Expected ${shown} (+${delay}).`)
-        : t('I tid.', 'On time.')
-      : t('Tidtabell. Realtiden kommer när tåget har gått.', 'Timetable. Live times start once the train is running.');
-    body = (
-      <>
-        <p style={label}>
-          {trainName} → {stationName}
-        </p>
-        <p
-          style={big}
-          aria-label={t(
-            `${trainName} kommer till ${stationName} klockan ${shown.replace(':', '.')}${delay ? `, ${delay} minuter sent` : ''}.`,
-            `${trainName} arrives at ${stationName} at ${shown}${delay ? `, ${delay} minutes late` : ''}.`
-          )}
-        >
-          <span key={shown} className="tick-in" style={{ display: 'inline-block' }}>
-            {shown}
-          </span>
-        </p>
-        <p style={{ margin: '8px 0 0' }}>
-          {status}
-          {stop.track ? ` ${t('Spår', 'Track')} ${stop.track}.` : ''}
-        </p>
-        {journey.position ? <p style={{ margin: '2px 0 0', color: colors.textDim }}>{trainPosition(journey.position, lang)}</p> : null}
-        <div style={{ height: '1px', backgroundColor: colors.text, margin: '18px 0' }} aria-hidden="true" />
-
         {leaveMs !== null && drive ? (
           <section aria-label={t('När du ska åka', 'When to leave')}>
             <p style={label}>{t('Åk senast', 'Leave by')}</p>
             <p
               style={{ ...big, color: stage === 'now' || stage === 'late' ? colors.amber : colors.text }}
               aria-label={t(
-                `Åk senast klockan ${clock(leaveMs).replace(':', '.')}. Tåget kommer ${shown.replace(':', '.')}. Körtid cirka ${driveTotal} minuter, ${drive.delayMin === null ? 'utan trafik' : 'med trafiken nu'}.`,
-                `Leave by ${clock(leaveMs)}. The train arrives ${shown}. Driving time about ${driveTotal} minutes, ${drive.delayMin === null ? 'without traffic' : 'with traffic now'}.`
+                `Åk senast klockan ${clock(leaveMs).replace(':', '.')}. ${flightLink ? `Resenären är ute ungefär ${clock(targetMs as number).replace(':', '.')}` : `Tåget kommer ${shown.replace(':', '.')}`}. Körtid cirka ${driveTotal} minuter, ${drive.delayMin === null ? 'utan trafik' : 'med trafiken nu'}.`,
+                `Leave by ${clock(leaveMs)}. ${flightLink ? `Your traveller is out around ${clock(targetMs as number)}` : `The train arrives ${shown}`}. Driving time about ${driveTotal} minutes, ${drive.delayMin === null ? 'without traffic' : 'with traffic now'}.`
               )}
             >
               <span key={leaveMs} className="tick-in" style={{ display: 'inline-block' }}>
@@ -390,22 +375,24 @@ export default function PickupPage() {
                 ? t(`Åk om ${Math.max(1, Math.round((leaveMs - now) / 60_000))} min.`, `Leave in ${Math.max(1, Math.round((leaveMs - now) / 60_000))} min.`)
                 : stage === 'now'
                 ? t('Åk nu.', 'Leave now.')
+                : flightLink
+                ? t('Åk nu. Resenären får vänta några minuter.', 'Leave now. Your traveller will wait a few minutes.')
                 : t('Åk nu. Du kommer några minuter efter tåget.', 'Leave now. You will be a few minutes after the train.')}
             </p>
             <p style={{ margin: '4px 0 0', color: colors.textDim }}>
               {drive.delayMin === null
                 ? t(
-                    `Körtid ca ${drive.minutes} min, utan trafik, plus ${PICKUP_MARGIN.station} min att parkera.`,
-                    `About ${drive.minutes} min by car, without traffic, plus ${PICKUP_MARGIN.station} min to park.`
+                    `Körtid ca ${drive.minutes} min, utan trafik, plus ${marginMin} min att parkera.`,
+                    `About ${drive.minutes} min by car, without traffic, plus ${marginMin} min to park.`
                   )
                 : drive.delayMin > 0
                 ? t(
-                    `Körtid ca ${driveTotal} min med kön nu (+${drive.delayMin}), plus ${PICKUP_MARGIN.station} min att parkera.`,
-                    `About ${driveTotal} min by car with traffic now (+${drive.delayMin}), plus ${PICKUP_MARGIN.station} min to park.`
+                    `Körtid ca ${driveTotal} min med kön nu (+${drive.delayMin}), plus ${marginMin} min att parkera.`,
+                    `About ${driveTotal} min by car with traffic now (+${drive.delayMin}), plus ${marginMin} min to park.`
                   )
                 : t(
-                    `Körtid ca ${drive.minutes} min, ingen kö just nu, plus ${PICKUP_MARGIN.station} min att parkera.`,
-                    `About ${drive.minutes} min by car, no queues right now, plus ${PICKUP_MARGIN.station} min to park.`
+                    `Körtid ca ${drive.minutes} min, ingen kö just nu, plus ${marginMin} min att parkera.`,
+                    `About ${drive.minutes} min by car, no queues right now, plus ${marginMin} min to park.`
                   )}
             </p>
             {drive.events.length ? (
@@ -447,7 +434,7 @@ export default function PickupPage() {
           <p style={{ color: colors.textDim }}>
             {driveError
               ? !to
-                ? t('Körtid saknas för den här stationen.', 'No driving time for this station.')
+                ? t('Körtid saknas för den här platsen.', 'No driving time for this place.')
                 : t('Körtiden går inte att räkna just nu. Försöker igen om en stund.', "Can't work out the driving time right now. Trying again shortly.")
               : t('Räknar körtiden…', 'Working out the driving time…')}
           </p>
@@ -510,6 +497,152 @@ export default function PickupPage() {
             </p>
           </div>
         )}
+      </>
+  );
+
+  let body: React.ReactNode;
+  if (bad) {
+    body = <p>{t('Länken är inte hel. Be den som skickade den att dela igen.', 'The link is incomplete. Ask the sender to share it again.')}</p>;
+  } else if (flightLink) {
+    const name = flight ? `${flight.flightId}${flight.place ? ` ${t('från', 'from')} ${flight.place}` : ''}` : flightLink.flightId;
+    const lands = landsMs !== null ? clock(landsMs) : '';
+    if (!flight && error) {
+      body = (
+        <p>
+          {error === 'net'
+            ? t('Kunde inte hämta flyget just nu. Sidan försöker igen.', 'Could not fetch the flight right now. Trying again.')
+            : t(
+                `Hittade inte ${flightLink.flightId} på ankomsttavlan för ${airportName}. Flyget syns där ungefär ett dygn före landning.`,
+                `Couldn't find ${flightLink.flightId} on the ${airportName} arrivals board. Flights show there about a day before landing.`
+              )}
+        </p>
+      );
+    } else if (!flight) {
+      body = <p style={{ color: colors.textDim }}>{t('Hämtar flyget…', 'Loading the flight…')}</p>;
+    } else if (over) {
+      body = (
+        <>
+          <p>{t('Den här resan är slut.', 'This trip has ended.')}</p>
+          {homeLink}
+        </>
+      );
+    } else if (flight.status === 'cancelled') {
+      body = (
+        <p style={{ color: colors.amber, fontWeight: 700 }}>
+          {t(`${flight.flightId} till ${airportName} är inställt. Hör av dig till den du skulle hämta.`, `${flight.flightId} to ${airportName} is cancelled. Check with the person you are picking up.`)}
+        </p>
+      );
+    } else if (flight.done && targetMs !== null && now > targetMs + 30 * 60_000) {
+      body = (
+        <>
+          <p style={{ ...big, fontSize: 'clamp(40px, 12vw, 64px)' }}>{t('Landat', 'Landed')} {lands}</p>
+          <p style={{ margin: '8px 0 20px' }}>{flight.terminal ? `Terminal ${flight.terminal}.` : ''}</p>
+          {homeLink}
+        </>
+      );
+    } else {
+      const late = flight.status === 'delayed' && flight.delayMinutes ? flight.delayMinutes : 0;
+      body = (
+        <>
+          <p style={label}>
+            {name} → {airportName}
+          </p>
+          <p
+            style={big}
+            aria-label={t(
+              `${flight.flightId} landar på ${airportName} klockan ${lands.replace(':', '.')}${late ? `, ${late} minuter sent` : ''}.`,
+              `${flight.flightId} lands at ${airportName} at ${lands}${late ? `, ${late} minutes late` : ''}.`
+            )}
+          >
+            <span key={lands} className="tick-in" style={{ display: 'inline-block' }}>
+              {lands}
+            </span>
+          </p>
+          <p style={{ margin: '8px 0 0' }}>
+            {flight.done
+              ? t(`Har landat ${lands}.`, `Landed ${lands}.`)
+              : late
+              ? t(`Beräknas ${lands} (+${late}).`, `Expected ${lands} (+${late}).`)
+              : t('I tid.', 'On time.')}
+            {flight.terminal ? ` Terminal ${flight.terminal}.` : ''}
+          </p>
+          <p style={{ margin: '2px 0 0', color: colors.textDim }}>
+            {t(
+              `Ute ca ${targetMs !== null ? clock(targetMs) : ''}: ${flight.domestic ? 'inrikes' : 'utrikes'} brukar ta ca ${exitMin} min från landning.`,
+              `Out around ${targetMs !== null ? clock(targetMs) : ''}: ${flight.domestic ? 'domestic' : 'international'} usually takes about ${exitMin} min from landing.`
+            )}
+          </p>
+          <div style={{ height: '1px', backgroundColor: colors.text, margin: '18px 0' }} aria-hidden="true" />
+          {driveSection}
+          <p style={{ margin: '24px 0 0', fontSize: 'var(--fs-1)', color: colors.textDim }}>
+            {updated ? t(`Uppdaterat ${clock(updated)} · varannan minut, från ${airportName}s tavla`, `Updated ${clock(updated)} · every 2 minutes, from the ${airportName} board`) : ''}
+          </p>
+        </>
+      );
+    }
+  } else if (!journey && error) {
+    body = (
+      <p>
+        {error === 'net'
+          ? t('Kunde inte hämta tåget just nu. Sidan försöker igen.', 'Could not fetch the train right now. Trying again.')
+          : t(`Hittade inget tåg ${link?.number} den dagen.`, `Found no train ${link?.number} that day.`)}
+      </p>
+    );
+  } else if (!journey || !link) {
+    body = <p style={{ color: colors.textDim }}>{t('Hämtar tåget…', 'Loading the train…')}</p>;
+  } else if (over) {
+    body = (
+      <>
+        <p>{t('Den här resan är slut.', 'This trip has ended.')}</p>
+        {homeLink}
+      </>
+    );
+  } else if (!stop) {
+    body = <p>{t(`Tåget stannar inte i ${link.name} i dag.`, `The train doesn't stop at ${link.name} today.`)}</p>;
+  } else if (stop.cancelled) {
+    body = (
+      <p style={{ color: colors.amber, fontWeight: 700 }}>
+        {t(`${trainName} är inställt till ${stationName}. Hör av dig till den du skulle hämta.`, `${trainName} is cancelled to ${stationName}. Check with the person you are picking up.`)}
+      </p>
+    );
+  } else if (arrived) {
+    body = (
+      <>
+        <p style={{ ...big, fontSize: 'clamp(40px, 12vw, 64px)' }}>{t('Framme', 'Arrived')} {shown}</p>
+        <p style={{ margin: '8px 0 20px' }}>{stop.track ? `${t('Spår', 'Track')} ${stop.track}.` : ''}</p>
+        {homeLink}
+      </>
+    );
+  } else {
+    const status = live
+      ? delay
+        ? t(`Beräknas ${shown} (+${delay}).`, `Expected ${shown} (+${delay}).`)
+        : t('I tid.', 'On time.')
+      : t('Tidtabell. Realtiden kommer när tåget har gått.', 'Timetable. Live times start once the train is running.');
+    body = (
+      <>
+        <p style={label}>
+          {trainName} → {stationName}
+        </p>
+        <p
+          style={big}
+          aria-label={t(
+            `${trainName} kommer till ${stationName} klockan ${shown.replace(':', '.')}${delay ? `, ${delay} minuter sent` : ''}.`,
+            `${trainName} arrives at ${stationName} at ${shown}${delay ? `, ${delay} minutes late` : ''}.`
+          )}
+        >
+          <span key={shown} className="tick-in" style={{ display: 'inline-block' }}>
+            {shown}
+          </span>
+        </p>
+        <p style={{ margin: '8px 0 0' }}>
+          {status}
+          {stop.track ? ` ${t('Spår', 'Track')} ${stop.track}.` : ''}
+        </p>
+        {journey.position ? <p style={{ margin: '2px 0 0', color: colors.textDim }}>{trainPosition(journey.position, lang)}</p> : null}
+        <div style={{ height: '1px', backgroundColor: colors.text, margin: '18px 0' }} aria-hidden="true" />
+
+        {driveSection}
         <p style={{ margin: '24px 0 0', fontSize: 'var(--fs-1)', color: colors.textDim }}>
           {updated
             ? t(`Uppdaterat ${clock(updated)} · var 60:e sekund`, `Updated ${clock(updated)} · every 60 seconds`)

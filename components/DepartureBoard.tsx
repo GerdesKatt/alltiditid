@@ -8,6 +8,7 @@ import DisruptionBox from './DisruptionBox';
 import WalkBar from './WalkBar';
 import FindTrip from './FindTrip';
 import { stockholmHour } from '../lib/sweTime.mjs';
+import FerryConditions from './FerryConditions';
 import FallbackRow from './FallbackRow';
 import WaitTrivia from './WaitTrivia';
 import NightAnswer from './NightAnswer';
@@ -842,6 +843,7 @@ export default function DepartureBoard({
             </div>
           )}
           {fallback}
+          {stopId.startsWith('fv:') ? <FerryConditions stopId={stopId} /> : null}
           {hidden > 0 ? (
             <button
               type="button"
