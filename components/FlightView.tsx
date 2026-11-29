@@ -236,6 +236,7 @@ export default function FlightView({ initialAirport }: Props) {
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px 8px', alignItems: 'center', marginBottom: '10px' }}>
         <DirectionToggle direction={direction} onChange={setDirection} />
         <input
+          spellCheck={false}
           type="search"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
@@ -285,7 +286,7 @@ export default function FlightView({ initialAirport }: Props) {
               textAlign: 'left',
             }}
           >
-            <span style={{ fontWeight: 700, color: colors.textDim, whiteSpace: 'nowrap' }}>{t('Security', 'Security')}</span>
+            <span style={{ fontWeight: 700, color: colors.textDim, whiteSpace: 'nowrap' }}>{t('Säkerhet', 'Security')}</span>
             {/* Bryter rad hellre än att klippa "T4 In…" (N10). */}
             <span style={{ flex: 1, minWidth: 0, display: 'flex', flexWrap: 'wrap', gap: '0 12px' }}>
               {queues
@@ -521,7 +522,7 @@ function FlightRow({
   if (cancelled && !arrivals) details.push([t('Inställt', 'Cancelled'), t('Flygbolaget bokar om dig. Kolla deras app eller sms.', 'The airline rebooks you. Check their app or texts.')]);
   if (!arrivals && !cancelled && f.checkIn) details.push([t('Incheckning', 'Check-in'), `${t('Disk', 'Desk')} ${f.checkIn.replace(/(\d)\s*-\s*(\d)/g, '$1–$2')}`]);
   // Kötiden i säkerheten visas i raden ovanför tavlan och i förklaringen, inte en tredje gång här.
-  if (!arrivals && !cancelled && queueText && !plan) details.push([t('Security nu', 'Security now'), queueText]);
+  if (!arrivals && !cancelled && queueText && !plan) details.push([t('Säkerhetskontroll nu', 'Security now'), queueText]);
   const pickupHref = arrivals && !cancelled && !f.done ? flightPickupLink({ flightId: f.flightId, airport, scheduledAt: f.scheduledAt }, '') : null;
   if (f.codeshare?.length) details.push([t('Även som', 'Also as'), f.codeshare.join(', ')]);
 
@@ -629,7 +630,7 @@ function FlightRow({
         <div style={{ padding: '0 14px 16px', borderBottom: `1px solid ${colors.border}`, fontSize: 'var(--fs-2)', lineHeight: 1.45 }}>
           {plan && stage !== 'ok' ? (
             <div style={{ padding: '12px 0 14px', borderTop: `1px solid ${colors.border}` }}>
-              <div style={labelStyle}>{stage === 'closed' ? t('Gaten är stängd', 'The gate is closed') : t('Security-tiden har passerat', 'Security time has passed')}</div>
+              <div style={labelStyle}>{stage === 'closed' ? t('Gaten är stängd', 'The gate is closed') : t('Tiden för säkerhetskontrollen har passerat', 'Security time has passed')}</div>
               <div style={{ fontFamily: fonts.display, fontStretch: 'var(--stretch-head)', fontSize: 'var(--fs-5)', fontWeight: 800, lineHeight: 1.15, marginTop: '4px', color: colors.text }}>
                 {stage === 'closed'
                   ? t('Fråga flygbolaget om du inte hunnit fram', 'Ask the airline if you have not made it')

@@ -512,6 +512,7 @@ export default function PickupPage() {
               {t('Eller skriv var du åker från', 'Or type where you leave from')}
             </label>
             <input
+              spellCheck={false}
               id="hamta-adress"
               type="text"
               value={query}

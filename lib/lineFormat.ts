@@ -1,3 +1,4 @@
+import { isRouteName } from './lineNames.mjs';
 import type { Departure } from './types';
 import { parseStockholm } from './sweTime.mjs';
 
@@ -48,10 +49,9 @@ export function operatorShort(operator?: string): string {
   return o.replace(/\s+(sverige\s+)?ab$/i, '').replace(/\s+sverige$/i, '').trim();
 }
 
-/** Är namnet en sträcka ("Oslo - Arlanda - Stockholm") i stället för ett linjenamn? */
+/** Är namnet en sträcka ("Oslo - Arlanda - Stockholm") i stället för ett linjenamn? Samma regel som servern. */
 function isRoute(name: string): boolean {
-  const parts = name.split(/\s*-\s*/);
-  return parts.length >= 2 && parts.every((p) => p.length >= 3 && /^\p{Lu}/u.test(p));
+  return isRouteName(name);
 }
 
 /**
@@ -95,6 +95,30 @@ export function groupKey(item: Departure): string {
   const trainNumber = item.transportMode === 'train' && /^\d{3,5}$/.test(badge);
   const line = trainNumber ? lineName(item.line, badge) || 'Tåg' : item.line;
   return `${line}|${item.destination}`;
+}
+
+/** Första ordet i målet, för att se att två turer går mot samma ort ("Uddevalla C", "Uddevalla central"). */
+function townOf(destination: string): string {
+  return String(destination || '').trim().split(/[\s,]+/)[0].toLocaleLowerCase('sv-SE');
+}
+
+/**
+ * En tidigare tur av samma linje mot samma ort som väntar på ny tid. Din avgång hoppar över den
+ * (den har ingen tid), men tavlan visar den överst: då ska kortet säga varför det visar en annan tur.
+ */
+export function pendingEarlierFor(pickId: string, departures: Departure[]): Departure | null {
+  const index = departures.findIndex((d) => d.id === pickId);
+  if (index <= 0) return null;
+  const pick = departures[index];
+  // Tåg har ett nummer per tur ("Västtågen 63782"): jämför tågslaget utan numret.
+  const lineOf = (d: Departure) => (d.transportMode === 'train' ? d.line.replace(/\s+\d{3,6}$/, '') : d.line);
+  const line = lineOf(pick);
+  const town = townOf(pick.destination);
+  for (let i = 0; i < index; i++) {
+    const d = departures[i];
+    if (d.pending && d.status !== 'cancelled' && lineOf(d) === line && townOf(d.destination) === town) return d;
+  }
+  return null;
 }
 
 /** Linjens färg som fylld bricka: bakgrund och textfärg som klarar 4,5:1 mot varandra. */

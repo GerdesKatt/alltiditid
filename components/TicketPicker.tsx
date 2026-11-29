@@ -328,6 +328,7 @@ export default function TicketPicker({ goal, onAnchor, near = null }: Props) {
       <label style={fieldLabel}>
         {t('Tågnummer eller flightnummer', 'Train or flight number')}
         <input
+          spellCheck={false}
           id="biljett-nummer"
           // Rutan visas först när man valt biljett: markören hamnar direkt i den.
           autoFocus
@@ -484,6 +485,7 @@ export default function TicketPicker({ goal, onAnchor, near = null }: Props) {
               <label style={{ ...fieldLabel, flex: '1 1 12rem' }}>
                 {t('Station där du kliver på', 'Station where you board')}
                 <input
+                  spellCheck={false}
                   type="text"
                   value={manualFrom}
                   onChange={(e) => setManualFrom(e.target.value)}

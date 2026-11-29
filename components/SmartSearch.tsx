@@ -173,6 +173,7 @@ export default function SmartSearch({ onOpenStop, onGoal, onOpenTrain, onOpenAir
           <path d="M20 20l-4-4" />
         </svg>
         <input
+          spellCheck={false}
           id="sok-allt"
           type="text"
           role="combobox"

@@ -51,6 +51,9 @@ type Props = {
   onHome?: boolean;
   /** Avståndet till hållplatsen i meter, när positionen finns. */
   stopDistance?: number | null;
+  /** En tidigare tur av samma linje mot samma ort som väntar på ny tid. Kortet säger att den finns,
+   *  så att kort och tavla inte ser ut att motsäga varandra (dream team 29 nov). */
+  pendingEarlier?: Departure | null;
 };
 
 /**
@@ -73,6 +76,7 @@ export default function MyTripCard({
   walkMinutes = null,
   stopAt = null,
   boardTrouble = false,
+  pendingEarlier = null,
   boardUntil = null,
   onHome = false,
   stopDistance = null,
@@ -332,8 +336,16 @@ export default function MyTripCard({
   // Gäller både Spara (Din avgång) och Ta bort (sparad resa på sin egen hållplats).
   const inlineSave = Boolean(showingStop && head);
   // Högst en rad under strecket: repliken eller vädret.
-  const note = line ? (
-    <strong style={{ color: verdict?.kind === 'missed' ? colors.amber : colors.text }}>{line}</strong>
+  const calmText = t('Din avgång går i tid.', 'Yours is on time.');
+  const pendingText = pendingEarlier
+    ? t(
+        `Turen ${pendingEarlier.scheduledTime} mot ${pendingEarlier.destination} väntar på ny tid. Här står nästa med känd tid.`,
+        `The ${pendingEarlier.scheduledTime} to ${pendingEarlier.destination} is awaiting a new time. This is the next with a known time.`
+      )
+    : '';
+  const shownLine = pendingText && (!line || line === calmText) && !headCancelled && !planB ? pendingText : line;
+  const note = shownLine ? (
+    <strong style={{ color: verdict?.kind === 'missed' ? colors.amber : colors.text }}>{shownLine}</strong>
   ) : rainLine ? (
     <>
       {rainLine} <span style={{ color: colors.textDim }}>· SMHI</span>

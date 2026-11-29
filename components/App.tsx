@@ -36,7 +36,7 @@ import { track, isStandalone } from '../lib/track';
 import { alternativeFor } from '../lib/alternative.mjs';
 import { markTrackChanges } from '../lib/trackChanges.mjs';
 import { matchConnection } from '../lib/transferMatch.mjs';
-import { groupKey, isAlarmDelay, parseLocal } from '../lib/lineFormat';
+import { groupKey, isAlarmDelay, parseLocal, pendingEarlierFor } from '../lib/lineFormat';
 import JourneyPlan from './JourneyPlan';
 import { listKey } from '../lib/listKeys';
 import { pickupLink } from '../lib/arrivalMessage.mjs';
@@ -1051,12 +1051,15 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
     document.title =
       tab === 'resa'
         ? `${t('Min resa', 'My trip')} | alltid i tid`
+        : tab === 'flyg' && initialAirport && airportByIata(initialAirport)?.name
+        ? // Flygplatssidan (/flyg/arlanda) behåller sitt namn från servern, för sök och delning.
+          `${airportByIata(initialAirport)?.name} – ${t('avgångar och ankomster i realtid', 'departures and arrivals in real time')} | alltid i tid`
         : tab === 'flyg'
         ? `${t('Flyg', 'Flights')} | alltid i tid`
         : onBoard
         ? `${selectedStop.name} – ${t('avgångar i realtid', 'departures in real time')} | alltid i tid`
         : t('alltid i tid – avgångar och ankomster i realtid', 'alltid i tid – departures and arrivals in real time');
-  }, [restored, screen, tab, hasStop, selectedStop.name, t]);
+  }, [restored, screen, tab, hasStop, selectedStop.name, t, initialAirport]);
 
   // Din avgång utan att något är sparat: linjen du brukar ta, annars nästa avgång du hinner.
   // Svaret på "när går min?" står då alltid överst, utan ett enda tryck.
@@ -1109,6 +1112,7 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
       stopAt={walk.stopAt}
       boardTrouble={boardTrouble}
       boardUntil={boardUntil}
+      pendingEarlier={pendingEarlierFor(autoTrip.pickId, departures)}
       onSave={() => {
         setMyTrip(autoTrip.trip);
         storeMyTrip(autoTrip.trip);
@@ -1179,6 +1183,7 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
               </label>
               <div style={{ position: 'relative', marginTop: '6px' }}>
                 <input
+                  spellCheck={false}
                   id="vart-ska-du"
                   type="text"
                   autoComplete="off"
@@ -1661,7 +1666,6 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
           <span aria-hidden="true">←</span> {t('Start', 'Home')}
         </button>
       ) : null}
-      {tab === 'trafik' && !cardInSide ? autoCard : null}
 
       {!hasStop ? (
         <section
@@ -1687,6 +1691,8 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
       <div hidden={!hasStop}>
       <DepartureBoard
         onHome={tab === 'trafik' ? goHome : undefined}
+        // Din avgång under hållplatsens namn, inte ovanför: då syns var kortet gäller (dream team 29 nov).
+        afterTitle={tab === 'trafik' && !cardInSide && hasStop ? autoCard : null}
         // Samma kompakta rubrik med sparad resa som med Din avgång, så att sidan inte hoppar när man sparar (N14).
         focusId={tab === 'trafik' ? focusDepartureId : null}
         compactTitle={tab === 'trafik' && Boolean(autoTrip || (myTrip && !planned && myTrip.stopId === selectedStop.id))}
