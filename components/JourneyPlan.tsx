@@ -13,6 +13,8 @@ import PlaceSuggest, { placeDetail, type ChosenPlace } from './PlaceSuggest';
 import { stockholmDay } from '../lib/sweTime.mjs';
 import { spotName } from '../lib/stopText';
 import TicketPicker from './TicketPicker';
+import { loadStopIndex } from '../lib/stopIndex';
+import { stationByName } from '../lib/carInstead.mjs';
 import { AIRPORT_PLACES, at as ticketAt, clockOf, deadline, goalIsStation, onwardMargin, pickFeeder, pickOnward, ticketTrip, type Anchor } from '../lib/ticket.mjs';
 import type { TicketBackup } from '../lib/plannedTrip';
 
@@ -52,7 +54,14 @@ type Props = {
   /** Platsen man skrev in under Avgångar när positionen är avstängd: används i stället för positionen. */
   startAt?: { name: string; lat: number; lon: number } | null;
   /** Spara en resa som Min resa. Med en bokad biljett följer biljetten och reserven med. */
-  onSave: (to: string, from: string, trip: Trip, ticket?: { anchor: Anchor; backup: TicketBackup | null }, startAlt?: StartAlt | null) => void;
+  onSave: (
+    to: string,
+    from: string,
+    trip: Trip,
+    ticket?: { anchor: Anchor; backup: TicketBackup | null },
+    startAlt?: StartAlt | null,
+    access?: { kind: 'car'; from: { lat: number; lon: number }; to: { lat: number; lon: number } }
+  ) => void;
   /** Rensa: tömmer Vart ska du? och resultaten. */
   onClear?: () => void;
   /** Planera kring en bokad biljett (valet står överst i Ny resa). */
@@ -115,6 +124,10 @@ export default function JourneyPlan({ goal, place, onPlace, fromId, fromName, st
   // "Jag har en biljett": den fasta avgången som resten byggs runt.
   const [anchor, setAnchor] = useState<Anchor | null>(null);
   const ticketMode = whenMode === 'ticket';
+  // Bil eller skjuts till tåget väljs före sparandet, inte efter (ChatGPT-panelerna, fynd 8).
+  const [byCar, setByCar] = useState(false);
+  const [carBusy, setCarBusy] = useState(false);
+  const carChoice = Boolean(ticketMode && anchor && anchor.kind === 'train' && !anchor.onboard);
   // Resan vidare från tågets sista station till målet (Stockholm C → Härnösand).
   const [onward, setOnward] = useState<Trip[] | null>(null);
   useEffect(() => {
@@ -247,6 +260,25 @@ export default function JourneyPlan({ goal, place, onPlace, fromId, fromName, st
     } finally {
       setLoading(false);
     }
+  }
+
+  async function saveByCar() {
+    if (!anchor) return;
+    setError('');
+    setCarBusy(true);
+    const [pos, index] = await Promise.all([startAt ? Promise.resolve({ lat: startAt.lat, lon: startAt.lon }) : position(), loadStopIndex()]);
+    setCarBusy(false);
+    const to = stationByName(index?.list, anchor.from);
+    if (!pos) {
+      setError(t('Fick ingen plats, så körtiden går inte att räkna. Skriv var du är under Avgångar, eller välj Kollektivt.', "No location, so the driving time can't be worked out. Type where you are under Departures, or pick Public transport."));
+      return;
+    }
+    if (!to) {
+      setError(t(`Hittade inte ${anchor.from} på kartan. Välj Kollektivt i stället.`, `Couldn't find ${anchor.from} on the map. Pick Public transport instead.`));
+      return;
+    }
+    onSave(anchor.to, hereName || t('din position', 'your location'), ticketTrip(null, anchor, null) as Trip, { anchor, backup: null }, null, { kind: 'car', from: pos, to: { lat: to.lat, lon: to.lon } });
+    track('funktion', 0, 'biljett_bil');
   }
 
   async function find() {
@@ -420,7 +452,11 @@ export default function JourneyPlan({ goal, place, onPlace, fromId, fromName, st
             {t('Annan dag', 'Other day')}
           </button>
         </div>
-        {ticketMode ? <TicketPicker goal={typed} near={startAt ? { lat: startAt.lat, lon: startAt.lon } : null} onAnchor={(a) => setAnchor(a)} /> : null}
+        {ticketMode ? <TicketPicker goal={typed} near={startAt ? { lat: startAt.lat, lon: startAt.lon } : null} onAnchor={(a) => {
+          setAnchor(a);
+          // Biljetten är hittad: "Skriv numret på biljetten först" gäller inte längre.
+          if (a) setError('');
+        }} /> : null}
         {whenMode === 'later' ? (
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: '8px', marginTop: '10px' }}>
             <label style={fieldLabel}>
@@ -516,14 +552,48 @@ export default function JourneyPlan({ goal, place, onPlace, fromId, fromName, st
           </div>
         ) : null}
       </fieldset>
+      {carChoice && anchor ? (
+        <div role="group" aria-labelledby="biljett-dit" style={{ margin: '0 0 10px' }}>
+          <p id="biljett-dit" style={{ margin: '0 0 6px', fontSize: 'var(--fs-2)', fontWeight: 700 }}>
+            {t(`Hur tar du dig till ${anchor.from}?`, `How are you getting to ${anchor.from}?`)}
+          </p>
+          <div style={{ display: 'flex', gap: '8px' }}>
+            {([[false, t('Kollektivt', 'Public transport')], [true, t('Bil eller skjuts', 'Car or a lift')]] as const).map(([car, text]) => (
+              <button
+                key={text}
+                type="button"
+                aria-pressed={byCar === car}
+                onClick={() => setByCar(car)}
+                style={{
+                  flex: 1,
+                  minHeight: '44px',
+                  borderRadius: 'var(--radius-control)',
+                  border: `1px solid ${byCar === car ? colors.text : colors.borderStrong}`,
+                  backgroundColor: byCar === car ? colors.text : 'transparent',
+                  color: byCar === car ? colors.bg : colors.text,
+                  fontSize: 'var(--fs-2)',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                {text}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
       <button
         id="sok-resa"
         type="button"
-        onClick={() => find()}
-        disabled={loading}
+        onClick={() => (carChoice && byCar ? saveByCar() : find())}
+        disabled={loading || carBusy}
         style={{ ...primary, width: '100%', minHeight: '52px', fontSize: 'var(--fs-3)', opacity: loading ? 0.7 : 1 }}
       >
-        {loading
+        {carBusy
+          ? t('Räknar…', 'Working out…')
+          : carChoice && byCar
+          ? `${t('Spara och räkna körtiden', 'Save and work out the drive')} →`
+          : loading
           ? t('Söker resa…', 'Finding a trip…')
           : ticketMode && anchor && !anchor.onboard
           ? `${t('Räkna när jag ska gå', 'Work out when to leave')} →`

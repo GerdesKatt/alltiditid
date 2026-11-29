@@ -266,6 +266,27 @@ export default function PickupPage() {
     track('funktion', 0, 'jag_hamtar');
   }
 
+  // Fokus följer med: först till platsvalet, sedan till svaret (ChatGPT-panelerna, fynd 5).
+  useEffect(() => {
+    if (picking && !origin) document.getElementById('hamta-min-plats')?.focus();
+  }, [picking, origin]);
+  const hasLeave = leaveMs !== null && Boolean(drive);
+  const leaveFocused = useRef(false);
+  useEffect(() => {
+    if (!hasLeave || !picking || leaveFocused.current) return;
+    leaveFocused.current = true;
+    document.getElementById('hamta-ak-senast')?.focus();
+  }, [hasLeave, picking]);
+  // Fliken heter som det man hämtar: flyg eller tåg. Sätts en stund efter start, annars skriver sidans egen titel över den.
+  const pageTitle = flightLink ? t(`Hämta ${flightLink.flightId} vid ${airportName} | alltid i tid`, `Pick up ${flightLink.flightId} at ${airportName} | alltid i tid`) : '';
+  useEffect(() => {
+    if (!pageTitle) return;
+    const timer = setTimeout(() => {
+      document.title = pageTitle;
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [pageTitle]);
+
   function locateMe() {
     setLocError('');
     if (!navigator.geolocation) {
@@ -351,7 +372,12 @@ export default function PickupPage() {
   const arriveAt = leaveMs !== null && drive ? leaveMs + driveTotal * 60_000 : null;
   const smsText =
     arriveAt !== null
-      ? t(`Jag hämtar dig. Är vid ${meetWhere} ca ${clock(arriveAt)}.`, `I'm picking you up. At ${meetWhere} around ${clock(arriveAt)}.`)
+      ? flightLink
+        ? t(
+            `Jag hämtar dig på ${airportName}. Vi ses i ankomsthallen${flight?.terminal ? `, terminal ${flight.terminal}` : ''}, ca ${clock(Math.max(arriveAt, targetMs ?? arriveAt))}.`,
+            `I'm picking you up at ${airportName}. See you in the arrivals hall${flight?.terminal ? `, terminal ${flight.terminal}` : ''}, around ${clock(Math.max(arriveAt, targetMs ?? arriveAt))}.`
+          )
+        : t(`Jag hämtar dig. Är vid ${meetWhere} ca ${clock(arriveAt)}.`, `I'm picking you up. At ${meetWhere} around ${clock(arriveAt)}.`)
       : '';
   const smallLink: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', minHeight: '44px', color: colors.text, fontWeight: 700 };
   const helpers =
@@ -369,7 +395,7 @@ export default function PickupPage() {
   const driveSection = (
       <>
         {leaveMs !== null && drive ? (
-          <section aria-label={t('När du ska åka', 'When to leave')}>
+          <section id="hamta-ak-senast" tabIndex={-1} aria-label={t('När du ska åka', 'When to leave')} style={{ outline: 'none' }}>
             <p style={label}>{t('Åk senast', 'Leave by')}</p>
             <p
               style={{ ...big, color: stage === 'now' || stage === 'late' ? colors.amber : colors.text }}
@@ -479,7 +505,7 @@ export default function PickupPage() {
           </button>
         ) : (
           <div>
-            <button type="button" onClick={locateMe} style={rowButton} disabled={locating}>
+            <button id="hamta-min-plats" type="button" onClick={locateMe} style={rowButton} disabled={locating}>
               {locating ? t('Hämtar platsen…', 'Finding you…') : t('Använd min plats', 'Use my location')}
             </button>
             <label htmlFor="hamta-adress" style={{ display: 'block', marginTop: '14px', fontSize: 'var(--fs-2)', fontWeight: 700 }}>
@@ -582,6 +608,14 @@ export default function PickupPage() {
           <p style={label}>
             {name} {t('till', 'to')} {airportName}
           </p>
+          {/* När starten är vald är "Åk senast" svaret: det står före landningstiden. */}
+          {hasLeave ? (
+            <>
+              {driveSection}
+              <div style={{ height: '1px', backgroundColor: colors.text, margin: '18px 0' }} aria-hidden="true" />
+              <p style={label}>{t('Landar', 'Lands')}</p>
+            </>
+          ) : null}
           <p
             style={big}
           >
@@ -623,8 +657,12 @@ export default function PickupPage() {
               </React.Fragment>
             ))}
           </dl>
-          <div style={{ height: '1px', backgroundColor: colors.text, margin: '18px 0' }} aria-hidden="true" />
-          {driveSection}
+          {hasLeave ? null : (
+            <>
+              <div style={{ height: '1px', backgroundColor: colors.text, margin: '18px 0' }} aria-hidden="true" />
+              {driveSection}
+            </>
+          )}
           <p style={{ margin: '24px 0 0', fontSize: 'var(--fs-1)', color: colors.textDim }}>
             {updated ? t(`Uppdaterat ${clock(updated)} · varannan minut, från ${airportName}s tavla${drive ? ' · körtid © OpenStreetMap' : ''}`, `Updated ${clock(updated)} · every 2 minutes, from the ${airportName} board${drive ? ' · driving time © OpenStreetMap' : ''}`) : ''}
           </p>
@@ -640,7 +678,7 @@ export default function PickupPage() {
       </p>
     );
   } else if (!journey || !link) {
-    body = <p style={{ color: colors.textDim }}>{t('Hämtar tåget…', 'Loading the train…')}</p>;
+    body = <p style={{ color: colors.textDim }}>{link ? t('Hämtar tåget…', 'Loading the train…') : t('Hämtar…', 'Loading…')}</p>;
   } else if (over) {
     body = (
       <>

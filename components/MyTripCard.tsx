@@ -240,7 +240,8 @@ export default function MyTripCard({
     : calm && boardTrouble && minutesLeft !== null && minutesLeft >= 1
     ? // Lugnet sägs bara när det är en nyhet: annat på tavlan är sent eller inställt, din går i tid
       // (juryn, runda 2, punkt 2). En replik som alltid står där slutar man läsa.
-      t('Lugnt. Din avgång går i tid.', 'Calm. Yours is on time.')
+      // Utan gångtid vet vi inte om man hinner: raden säger bara det vi vet (ChatGPT-panelerna, fynd 7).
+      t('Din avgång går i tid.', 'Yours is on time.')
     : '';
   // Sista chansen: tavlan räcker minst en timme efter avgången och linjen har ingen fler där.
   const lastForAnHour = Boolean(shown && !headCancelled && headAt !== null && boardUntil !== null && boardUntil >= headAt + 60 * 60_000 && !rest.length);

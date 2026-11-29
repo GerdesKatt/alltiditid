@@ -688,9 +688,11 @@ function StopRow({
   if (mode !== 'all' && deps && !deps.some((d) => d.transportMode === mode)) return null;
 
   return (
-    <li style={rowItem}>
-      <button type="button" onClick={onOpen} style={{ ...rowButton, flexDirection: 'column', alignItems: 'stretch', gap: '8px', padding: '12px 0' }}>
-        <span style={{ display: 'flex', alignItems: 'baseline', gap: '10px' }}>
+    // Knappen heter bara som hållplatsen; avgångarna är en egen lista som läses rad för rad
+    // (ChatGPT-panelerna, fynd 9). Hela raden går ändå att trycka på: se .stop-row i globals.css.
+    <li className="stop-row" style={{ ...rowItem, padding: '12px 0' }}>
+      <button type="button" className="stop-row-open" onClick={onOpen} style={{ ...rowButton, minHeight: '44px', padding: 0 }}>
+        <span style={{ display: 'flex', flex: 1, minWidth: 0, alignItems: 'baseline', gap: '10px' }}>
           <span style={{ flex: 1, minWidth: 0, fontFamily: fonts.display, fontSize: 'var(--fs-5)', fontWeight: 800, letterSpacing: '-0.015em' }}>
             {stop.name}
           </span>
@@ -701,18 +703,19 @@ function StopRow({
             →
           </span>
         </span>
+      </button>
         {deps === null ? (
-          <span style={{ fontSize: 'var(--fs-2)', color: colors.textDim }}>{t('Hämtar…', 'Loading…')}</span>
+          <span style={{ display: 'block', marginTop: '8px', fontSize: 'var(--fs-2)', color: colors.textDim }}>{t('Hämtar…', 'Loading…')}</span>
         ) : next.length === 0 ? (
-          <span style={{ fontSize: 'var(--fs-2)', color: colors.textDim }}>{t('Tomt på tavlan just nu.', 'Nothing on the board right now.')}</span>
+          <span style={{ display: 'block', marginTop: '8px', fontSize: 'var(--fs-2)', color: colors.textDim }}>{t('Tomt på tavlan just nu.', 'Nothing on the board right now.')}</span>
         ) : (
           // Samma luft mellan raderna som i Linjer nära dig, och samma bricka (Nils, 28 nov).
-          <span style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '4px' }}>
+          <ul aria-label={t(`Nästa avgångar från ${stop.name}`, `Next departures from ${stop.name}`)} style={{ listStyle: 'none', margin: '8px 0 0', padding: 0, display: 'flex', flexDirection: 'column', gap: '12px' }}>
             {next.map((d) => {
               const late = d.status === 'delayed';
               const cancelled = d.status === 'cancelled';
               return (
-                <span key={d.id} style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: 'var(--fs-3)' }}>
+                <li key={d.id} style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: 'var(--fs-3)' }}>
                   <span
                     aria-hidden="true"
                     style={{
@@ -745,12 +748,11 @@ function StopRow({
                   >
                     {cancelled ? t('Inställd', 'Cancelled') : nu(countdownFor(d, now))}
                   </span>
-                </span>
+                </li>
               );
             })}
-          </span>
+          </ul>
         )}
-      </button>
     </li>
   );
 }

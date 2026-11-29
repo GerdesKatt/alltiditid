@@ -838,6 +838,37 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
     if (typeof window !== 'undefined') window.scrollTo({ top: 0 });
   }
 
+  /** Sidhuvudets Tidtabell och Om tjänsten: byt till rätt vy, rulla dit och flytta fokus (ChatGPT-panelerna, fynd 4). */
+  function focusSection(id: string) {
+    window.setTimeout(() => {
+      // På Hem finns ingen tavla: då är sökfältet vägen till tidtabellen.
+      const el = document.getElementById(id) || document.getElementById('sok-allt');
+      if (!el) return;
+      if (el instanceof HTMLInputElement) {
+        el.scrollIntoView({ block: 'center' });
+        el.focus({ preventScroll: true });
+        return;
+      }
+      if (el instanceof HTMLDetailsElement) el.open = true;
+      const target = (el.querySelector('summary, h1, h2') as HTMLElement | null) || el;
+      if (!target.hasAttribute('tabindex') && target.tagName !== 'SUMMARY') target.setAttribute('tabindex', '-1');
+      el.scrollIntoView({ block: 'start' });
+      target.focus({ preventScroll: true });
+    }, 120);
+  }
+  function goBoardLink() {
+    setControlsOpen(false);
+    setTab('trafik');
+    if (hasStop) setScreen('board');
+    focusSection('avgangstavla');
+  }
+  function goAboutLink() {
+    // Texten ligger i Avgångar-vyn, som är dold under Min resa och Flyg.
+    setControlsOpen(false);
+    setTab('trafik');
+    focusSection('om-tjansten');
+  }
+
   // Hållplatsen öppnades från sökfältet: tavlan säger "härifrån" och erbjuder "Resa hit".
   const [searchedStopId, setSearchedStopId] = useState<string | null>(null);
 
@@ -1079,7 +1110,7 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
       <a href="#innehall" className="skip-link">
         {t('Hoppa till innehållet', 'Skip to content')}
       </a>
-      <Header onContactClick={() => setActiveInfoTab('contact')} onHome={goHome} />
+      <Header onContactClick={() => setActiveInfoTab('contact')} onHome={goHome} onBoardLink={goBoardLink} onAboutLink={goAboutLink} />
       <main id="innehall" tabIndex={-1} style={{ outline: 'none' }}>
       <ModeTabs
         active={tab === 'resa' ? 'resa' : tab === 'flyg' ? 'flyg' : 'trafik'}
@@ -1274,9 +1305,9 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
                   <h2 style={sectionLabel}>{t('Exempel på en resa', 'Example trip')}</h2>
                   <ol aria-label={t('Exempel på en resa', 'Example trip')} style={{ listStyle: 'none', margin: 0, padding: 0, borderTop: `1px solid ${colors.text}`, color: colors.textDim, fontSize: 'var(--fs-2)' }}>
                     {[
-                      [t('Gå 11:32', 'Leave 11:32'), t('4 min till Odenplan', '4 min to Odenplan')],
-                      [t('Pendeltåg 41 · 11:38', 'Commuter train 41 · 11:38'), t('Spår 2 · mot Märsta', 'Track 2 · to Märsta')],
-                      [t('Framme 11:44', 'Arrive 11:44'), t('T-Centralen · 3 min marginal', 'T-Centralen · 3 min margin')],
+                      [t('Gå 11:31', 'Leave 11:31'), t('4 min till Odenplan · 3 min marginal', '4 min to Odenplan · 3 min margin')],
+                      [t('Pendeltåg 41 · 11:38', 'Commuter train 41 · 11:38'), t('Från Odenplan · mot Södertälje centrum', 'From Odenplan · to Södertälje centrum')],
+                      [t('Framme 11:41', 'Arrive 11:41'), t('Stockholm City', 'Stockholm City')],
                     ].map(([a, b]) => (
                       <li key={a} style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', padding: '10px 0', borderBottom: `1px solid ${colors.border}` }}>
                         <strong style={{ color: colors.text, fontWeight: 700 }}>{a}</strong>
@@ -1308,7 +1339,7 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
                 startAt={startAt}
                 ticket={ticketPlan}
                 savedKey={planned ? `${planned.trip.depDate} ${planned.trip.dep}` : ''}
-                onSave={(to, from, trip, ticket, startAlt) => {
+                onSave={(to, from, trip, ticket, startAlt, access) => {
                   const next = {
                     to,
                     from,
@@ -1316,6 +1347,7 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
                     savedAt: Date.now(),
                     ...(ticket ? { anchor: ticket.anchor, backup: ticket.backup } : {}),
                     ...(startAlt ? { startAlt } : {}),
+                    ...(access ? { access } : {}),
                   };
                   // En sparad resa i taget: den planerade ersätter en sparad avgång, så att det inte blir två kort.
                   // Det sägs, och går att ångra (granskningen 29 nov, punkt 3).

@@ -6,11 +6,11 @@ import PickupPage from '../../components/PickupPage';
 // Titeln och förhandsbilden har aldrig ett klockslag: länkförhandsvisare cachar per adress,
 // så en tid blir snabbt fel. Stationens namn skrivs in av functions/_middleware.js.
 export const metadata: Metadata = {
-  title: 'Hämta vid tåget | alltid i tid',
+  title: 'Hämta vid tåget eller flyget | alltid i tid',
   description: 'Tåget live och när du ska åka för att möta det.',
   robots: { index: false, follow: true },
   openGraph: {
-    title: 'Hämta vid tåget',
+    title: 'Hämta vid tåget eller flyget',
     description: 'Tåget live och när du ska åka för att möta det.',
     images: [{ url: '/og-hamta-v1.png', width: 1200, height: 630, alt: 'Hämta: alltid i tid' }],
   },

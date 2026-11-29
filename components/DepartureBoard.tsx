@@ -300,7 +300,10 @@ export default function DepartureBoard({
         delayed ? `${delayed} ${delayed === 1 ? t('försenad', 'delayed') : t('försenade', 'delayed')}` : '',
         cancelled ? `${cancelled} ${cancelled === 1 ? t('inställd', 'cancelled') : t('inställda', 'cancelled')}` : '',
       ].filter(Boolean);
-      summary = `${stopName}: ${parts.length ? parts.join(', ') : t('inga förseningar', 'no delays')}.`;
+      // Tom tavla är inte "inga förseningar": då vet vi inget om trafikläget (ChatGPT-panelerna, fynd 3).
+      summary = departures.length === 0
+        ? `${stopName}: ${t('inga avgångar visas, trafikläget är okänt', 'no departures shown, traffic status unknown')}.`
+        : `${stopName}: ${parts.length ? parts.join(', ') : t('inga förseningar', 'no delays')}.`;
     }
     if (summary && summary !== lastSummary.current) {
       lastSummary.current = summary;
@@ -779,6 +782,14 @@ export default function DepartureBoard({
                 'Vi ser inga avgångar härifrån just nu. Det kan vara ett fel hos oss eller hos trafikbolaget, så titta gärna på deras egen tavla också.',
                 "We can't see any departures from here right now. It may be a fault on our side or the operator's, so check their own board too."
               )}
+              <span style={{ display: 'block', marginTop: '8px', fontWeight: 700, color: colors.text }}>{t('Trafikläget är okänt.', 'Traffic status is unknown.')}</span>
+              {/färjel/i.test(stopName) ? (
+                <span style={{ display: 'block', marginTop: '8px' }}>
+                  <a href="https://www.trafikverket.se/farjerederiet/" target="_blank" rel="noopener noreferrer" style={{ color: colors.text, fontWeight: 700, display: 'inline-flex', alignItems: 'center', minHeight: '44px' }}>
+                    {t('Färjerederiets tider och trafikläge', "Färjerederiet's times and status")}
+                  </a>
+                </span>
+              ) : null}
               {onRetry ? (
                 <span style={{ display: 'flex', justifyContent: 'center', marginTop: '10px' }}>
                   <button type="button" onClick={onRetry} style={emptyButton}>

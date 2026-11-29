@@ -12,6 +12,7 @@ import { at, lateMinutes, withAnchorLive, type Anchor } from '../lib/ticket.mjs'
 import type { Flight } from '../lib/types';
 import { spotName } from '../lib/stopText';
 import { journeyLine } from '../lib/journeyLine.mjs';
+import CarInstead from './CarInstead';
 
 type Ride = Extract<PlanLeg, { kind: 'ride' }>;
 
@@ -43,7 +44,9 @@ type Live = { rtTime?: string; track?: string; cancelled?: boolean; arrRt?: stri
 function useAnchorLive(anchor: Anchor | undefined, now: number): Live | null {
   const [live, setLive] = useState<Live | null>(null);
   const dep = anchor ? at(anchor.date, anchor.dep) : 0;
-  const watch = Boolean(anchor && !anchor.manual && dep - now < 4 * 3600_000 && now - dep < 3 * 3600_000);
+  // Inställt vet man ofta tidigt på dagen: biljetten följs från ett dygn före avgång, inte bara de
+  // sista fyra timmarna (granskningen 29 nov: ett inställt tåg stod kvar som "Gå 14:20").
+  const watch = Boolean(anchor && !anchor.manual && dep - now < 24 * 3600_000 && now - dep < 3 * 3600_000);
   useEffect(() => {
     if (!anchor || !watch) return;
     let active = true;
@@ -62,7 +65,7 @@ function useAnchorLive(anchor: Anchor | undefined, now: number): Live | null {
           setLive({
             rtTime: from.departure?.actual || from.departure?.estimated || '',
             track: from.track || '',
-            cancelled: Boolean(from.cancelled),
+            cancelled: Boolean(from.cancelled || to?.cancelled),
             arrRt: to?.arrival?.actual || to?.arrival?.estimated || '',
           });
         } else if (anchor.airport) {
@@ -154,7 +157,8 @@ export default function PlannedTripCard({ planned, now, onRemove, onUpdate }: Pr
         <span style={{ fontFamily: fonts.display, fontWeight: 800, fontSize: 'var(--fs-4)', fontVariantNumeric: 'proportional-nums', color: leave && !today ? colors.textDim : colors.text }}>
           {leave ? `${carLeave ? t('Åk', 'Leave') : t('Gå', 'Leave')} ${leave}` : trip.dep}
         </span>
-        <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 'var(--fs-2)' }}>
+        {/* Får brytas på smal skärm: tågnumret ska aldrig klippas (ChatGPT-panelerna, fynd 10). */}
+        <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere', lineHeight: 1.3, fontSize: 'var(--fs-2)' }}>
           {t('till', 'to')} {planned.to}
           {anchor ? ` · ${anchor.label} ${anchor.dep}` : ''}
           {leave && !today ? ` · ${t('tidtabell', 'timetable')}` : ''}
@@ -239,9 +243,16 @@ export default function PlannedTripCard({ planned, now, onRemove, onUpdate }: Pr
           `to make ${anchor.label}${anchorTrack ? `, ${anchorTrack}` : ''}, ${anchorRide.from.rtTime || anchorRide.from.time}`
         )
       : '';
+  // Biljetten är inställd: kortet säger det stort och ger ingen gåtid, ankomst eller reserv.
+  const anchorCancelled = Boolean(anchor && anchorRide?.cancelled);
+  if (anchorCancelled) {
+    big = t('Inställt', 'Cancelled');
+    sub = '';
+    hurry = false;
+  }
   const startAlt =
-    planned.startAlt && step.kind === 'before' && step.walk && at(trip.depDate, planned.startAlt.dep) > now ? planned.startAlt : null;
-  const backup = planned.backup && step.kind === 'before' && at(trip.depDate, planned.backup.dep) > now ? planned.backup : null;
+    !anchorCancelled && planned.startAlt && step.kind === 'before' && step.walk && at(trip.depDate, planned.startAlt.dep) > now ? planned.startAlt : null;
+  const backup = !anchorCancelled && planned.backup && step.kind === 'before' && at(trip.depDate, planned.backup.dep) > now ? planned.backup : null;
   const later = step.kind === 'done' ? [] : step.later;
   const time = (p: { time: string; rtTime: string }) => p.rtTime || p.time;
   const place = (name: string) => shortPlace(spotName(name, t('målet', 'your destination')));
@@ -270,7 +281,11 @@ export default function PlannedTripCard({ planned, now, onRemove, onUpdate }: Pr
           {today ? '' : ` · ${day}`}
         </span>
         <span style={label}>
-          {anchor?.kind === 'flight' ? `${t('Flyget', 'Flight')} ${anchorRide?.from.rtTime || anchor.dep}` : `${t('Framme', 'Arrive')} ${anchorRide?.to.rtTime || trip.arr}`}
+          {anchorCancelled && anchor
+            ? `${anchor.label} · ${anchor.dep}`
+            : anchor?.kind === 'flight'
+            ? `${t('Flyget', 'Flight')} ${anchorRide?.from.rtTime || anchor.dep}`
+            : `${t('Framme', 'Arrive')} ${anchorRide?.to.rtTime || trip.arr}`}
         </span>
       </div>
 
@@ -289,13 +304,13 @@ export default function PlannedTripCard({ planned, now, onRemove, onUpdate }: Pr
       >
         {big}
       </div>
-      <JourneyLine trip={trip} now={now} />
-      {anchorFor ? <p style={{ margin: '6px 0 0', fontSize: 'var(--fs-3)', fontWeight: 700, lineHeight: 1.3 }}>{anchorFor}</p> : null}
-      {car && step.kind === 'before' && anchor ? (
+      {anchorCancelled ? null : <JourneyLine trip={trip} now={now} />}
+      {anchorFor && !anchorCancelled ? <p style={{ margin: '6px 0 0', fontSize: 'var(--fs-3)', fontWeight: 700, lineHeight: 1.3 }}>{anchorFor}</p> : null}
+      {car && step.kind === 'before' && anchor && !anchorCancelled ? (
         <CarDetails car={car} station={anchor.from} margin={anchor.margin} onChange={() => onUpdate?.(resetAccess(planned))} />
       ) : null}
-      {onUpdate && step.kind === 'before' && needsAccess(planned) ? <AccessQuestion planned={planned} onUpdate={onUpdate} /> : null}
-      {onUpdate && planned.access?.kind === 'transit' && step.kind === 'before' ? (
+      {onUpdate && step.kind === 'before' && needsAccess(planned) && !anchorCancelled ? <AccessQuestion planned={planned} onUpdate={onUpdate} /> : null}
+      {onUpdate && planned.access?.kind === 'transit' && step.kind === 'before' && !anchorCancelled ? (
         <button type="button" onClick={() => onUpdate(resetAccess(planned))} style={{ minHeight: '44px', padding: 0, border: 'none', background: 'none', color: colors.text, fontSize: 'var(--fs-2)', fontWeight: 700, textDecoration: 'underline', cursor: 'pointer' }}>
           {t('Ändra hur du tar dig dit', 'Change how you get there')}
         </button>
@@ -310,7 +325,11 @@ export default function PlannedTripCard({ planned, now, onRemove, onUpdate }: Pr
             `${anchor.label} is cancelled. Check with the ${anchor.kind === 'flight' ? 'airline' : 'train company'} which departure to take instead.`
           )}
         </p>
-      ) : anchor && late > 0 && step.kind !== 'done' ? (
+      ) : null}
+      {anchor && anchorCancelled && anchor.kind === 'train' ? (
+        <CarInstead stopId="" fromName={anchor.from} destination={anchor.to} />
+      ) : null}
+      {!anchorCancelled && anchor && late > 0 && step.kind !== 'done' ? (
         <p style={{ margin: '6px 0 0', fontSize: 'var(--fs-2)', color: colors.amber, fontWeight: 700 }}>
           {onAnchor
             ? t(`${anchor.label} är ${late} min sen.`, `${anchor.label} is ${late} min late.`)

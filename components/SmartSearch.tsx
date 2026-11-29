@@ -154,7 +154,7 @@ export default function SmartSearch({ onOpenStop, onGoal, onOpenTrain, onOpenAir
         style={{ position: 'relative' }}
       >
         <label htmlFor="sok-allt" className="sr-only">
-          {t('Varifrån vill du åka? Hållplats, adress eller tågnummer', 'Where are you leaving from? Stop, address or train number')}
+          {t('Varifrån vill du åka? Hållplats, adress, tågnummer eller färjeled', 'Where are you leaving from? Stop, address, train number or ferry route')}
         </label>
         <svg
           width="18"
@@ -175,6 +175,7 @@ export default function SmartSearch({ onOpenStop, onGoal, onOpenTrain, onOpenAir
           role="combobox"
           aria-expanded={rows.length > 0}
           aria-controls="sok-allt-lista"
+          aria-describedby={q ? undefined : 'sok-allt-tips'}
           aria-activedescendant={active >= 0 ? `sok-allt-${active}` : undefined}
           autoComplete="off"
           enterKeyHint="go"
@@ -221,12 +222,18 @@ export default function SmartSearch({ onOpenStop, onGoal, onOpenTrain, onOpenAir
           </button>
         ) : null}
       </form>
+      {q ? null : (
+        <p id="sok-allt-tips" style={{ margin: '6px 0 0', fontSize: 'var(--fs-2)', color: colors.textDim }}>
+          {t('Hållplats, adress, tågnummer eller färjeled.', 'Stop, address, train number or ferry route.')}
+        </p>
+      )}
 
       {rows.length > 0 ? (
         <ul id="sok-allt-lista" role="listbox" style={{ listStyle: 'none', margin: 0, padding: 0, border: `1px solid ${colors.text}`, borderTop: 'none' }}>
           {rows.map((r, i) => (
-            <li key={i} id={`sok-allt-${i}`} role="option" aria-selected={i === active} style={{ display: 'flex', borderBottom: `1px solid ${colors.border}` }}>
-              <button type="button" onClick={() => choose(r)} style={{ ...rowStyle(i === active || (active < 0 && r === best)), borderBottom: 'none', flex: 1, minWidth: 0 }}>
+            // Varje handling är ett eget val: raden är bara layout (ChatGPT-panelerna, fynd 9).
+            <li key={i} role="presentation" style={{ display: 'flex', borderBottom: `1px solid ${colors.border}` }}>
+              <button type="button" id={`sok-allt-${i}`} role="option" aria-selected={i === active} onClick={() => choose(r)} style={{ ...rowStyle(i === active || (active < 0 && r === best)), borderBottom: 'none', flex: 1, minWidth: 0 }}>
                 {r.kind === 'train' ? (
                   <>
                     <span style={{ flex: 1, fontWeight: 700 }}>
@@ -269,6 +276,8 @@ export default function SmartSearch({ onOpenStop, onGoal, onOpenTrain, onOpenAir
                 // Söker man en plats vill man ofta dit, inte därifrån. Ett eget val bredvid tavlan.
                 <button
                   type="button"
+                  role="option"
+                  aria-selected={false}
                   onClick={() => tripTo(r.stop)}
                   aria-label={t(`Resa till ${r.stop.name}`, `Trip to ${r.stop.name}`)}
                   style={{ flexShrink: 0, minHeight: '52px', padding: '8px 12px', border: 'none', borderLeft: `1px solid ${colors.border}`, background: 'transparent', color: colors.text, fontSize: 'var(--fs-2)', fontWeight: 700, whiteSpace: 'nowrap', cursor: 'pointer' }}

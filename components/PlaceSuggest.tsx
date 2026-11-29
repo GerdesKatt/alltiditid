@@ -123,9 +123,11 @@ export default function PlaceSuggest({ text, nearStopId, onPick, listId = 'vart-
         style={{ listStyle: 'none', margin: 0, padding: 0, border: `1px solid ${colors.borderStrong}`, borderTop: 'none' }}
       >
         {rows.map((r, i) => (
-          <li key={`${r.kind}-${r.id || r.name}-${i}`} role="option" aria-selected={false}>
+          <li key={`${r.kind}-${r.id || r.name}-${i}`} role="presentation">
             <button
               type="button"
+              role="option"
+              aria-selected={false}
               // Före blur, så att tangentbordet på mobilen inte hinner flytta listan.
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => onPick(r)}
