@@ -1,0 +1,476 @@
+'use client';
+import React, { useEffect, useRef, useState } from 'react';
+import { colors, fonts } from './styles';
+import { useLang } from '../lib/i18n';
+import { trainPosition } from '../lib/lang';
+import { track } from '../lib/track';
+import { parseStockholm } from '../lib/sweTime.mjs';
+import { PICKUP_MARGIN, clock, earlierNotice, leaveByMs, leaveStage, steadyNext, type Steady } from '../lib/leaveBy.mjs';
+
+type Part = { scheduled: string; estimated?: string; actual?: string; delay: number };
+type Stop = { name: string; signature?: string; arrival?: Part; departure?: Part; track?: string; cancelled?: boolean; passed?: boolean; lat?: number; lon?: number };
+type Journey = { number: string; date: string; product?: string; operator?: string; position?: string; stops: Stop[] };
+type Point = { lat: number; lon: number };
+type Place = { name: string; detail?: string; lat?: number; lon?: number };
+
+const TRAIN_REFRESH_MS = 60_000;
+const DRIVE_REFRESH_MS = 10 * 60_000;
+
+function readLink() {
+  const p = new URLSearchParams(window.location.search);
+  const number = (p.get('tag') || '').trim();
+  const date = (p.get('datum') || '').trim();
+  const signature = (p.get('till') || '').trim().slice(0, 12);
+  const name = (p.get('n') || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 80);
+  if (!/^\d{1,6}$/.test(number) || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !signature) return null;
+  return { number, date, signature, name };
+}
+
+/** Ankomsten i millisekunder. Efter midnatt (före tågets första avgång) räknas nästa dygn. */
+function arrivalMs(j: Journey, stop: Stop): number | null {
+  const a = stop.arrival || stop.departure;
+  if (!a) return null;
+  const time = a.actual || a.estimated || a.scheduled;
+  let ms = parseStockholm(`${j.date}T${time}`);
+  const first = j.stops[0]?.departure?.scheduled;
+  const firstMs = first ? parseStockholm(`${j.date}T${first}`) : null;
+  if (ms !== null && firstMs !== null && ms < firstMs - 60_000) ms += 86_400_000;
+  return ms;
+}
+
+/**
+ * Hämta (juryn 29 nov 2026, v1): sidan bakom länken i "Dela ankomst". Den som ska hämta
+ * ser tåget live och, efter "Jag hämtar", när hen senast ska åka. Ingen app, inget konto.
+ * Platsen frågas först efter trycket, avrundas på servern och sparas inte.
+ */
+export default function PickupPage() {
+  const { lang, t } = useLang();
+  const [link, setLink] = useState<ReturnType<typeof readLink>>(null);
+  const [bad, setBad] = useState(false);
+  const [journey, setJourney] = useState<Journey | null>(null);
+  const [error, setError] = useState('');
+  const [updated, setUpdated] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
+  const [picking, setPicking] = useState(false);
+  const [origin, setOrigin] = useState<Point | null>(null);
+  const [originName, setOriginName] = useState('');
+  const [locating, setLocating] = useState(false);
+  const [locError, setLocError] = useState('');
+  const [query, setQuery] = useState('');
+  const [hits, setHits] = useState<Place[]>([]);
+  const [drive, setDrive] = useState<{ minutes: number } | null>(null);
+  const [driveError, setDriveError] = useState('');
+  const [steady, setSteady] = useState<Steady | null>(null);
+  const [said, setSaid] = useState('');
+  const firstAnswer = useRef(false);
+
+  useEffect(() => {
+    const l = readLink();
+    if (l) setLink(l);
+    else setBad(true);
+    track('funktion', 0, 'hamta_oppnad');
+  }, []);
+
+  // Tåget, var 60:e sekund medan sidan syns.
+  useEffect(() => {
+    if (!link) return;
+    let alive = true;
+    async function load() {
+      try {
+        const res = await fetch(`/api/trafik?action=train&number=${link!.number}&date=${link!.date}`);
+        const data = await res.json();
+        if (!alive) return;
+        if (!res.ok || !Array.isArray(data.stops)) {
+          setError(data.error || 'notfound');
+          return;
+        }
+        setJourney(data as Journey);
+        setError('');
+        setUpdated(Date.now());
+      } catch {
+        if (alive) setError('net');
+      }
+    }
+    load();
+    const timer = setInterval(() => {
+      if (!document.hidden) load();
+    }, TRAIN_REFRESH_MS);
+    const tick = setInterval(() => setNow(Date.now()), 15_000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+      clearInterval(tick);
+    };
+  }, [link]);
+
+  const stop = journey && link ? journey.stops.find((s) => s.signature === link.signature) || journey.stops.find((s) => s.name === link.name) || null : null;
+  const stationName = stop?.name || link?.name || '';
+  const part = stop?.arrival || stop?.departure;
+  const shown = part ? part.actual || part.estimated || part.scheduled : '';
+  const delay = part?.delay && part.delay > 0 ? Math.round(part.delay) : 0;
+  const live = Boolean(part?.estimated || part?.actual);
+  const arrived = Boolean(part?.actual) || Boolean(stop?.passed);
+  const targetMs = journey && stop ? arrivalMs(journey, stop) : null;
+  const over = targetMs !== null && now - targetMs > 6 * 3600_000;
+  const trainName = journey ? [journey.product, journey.number].filter(Boolean).join(' ') : link ? `${t('Tåg', 'Train')} ${link.number}` : '';
+
+  // Körtid från platsen till stationen, om igen var tionde minut (servern cachar).
+  const to = stop && Number.isFinite(stop.lat) && Number.isFinite(stop.lon) ? { lat: stop.lat as number, lon: stop.lon as number } : null;
+  const toKey = to ? `${to.lat},${to.lon}` : '';
+  useEffect(() => {
+    if (!origin || !to) return;
+    let alive = true;
+    async function load() {
+      try {
+        const res = await fetch('/api/trafik?action=drive', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ from: origin, to }),
+        });
+        const data = await res.json();
+        if (!alive) return;
+        if (!res.ok || !Number.isFinite(data.minutes)) {
+          setDriveError(data.error || 'drive');
+          return;
+        }
+        setDrive({ minutes: data.minutes });
+        setDriveError('');
+      } catch {
+        if (alive) setDriveError('net');
+      }
+    }
+    load();
+    const timer = setInterval(() => {
+      if (!document.hidden) load();
+    }, DRIVE_REFRESH_MS);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [origin?.lat, origin?.lon, toKey]);
+
+  // Klockslaget, med samma regel som Min resa och Flyg: tidigare direkt, senare först när det ligger fast.
+  const candidate = targetMs !== null && drive ? leaveByMs({ targetMs, travelMin: drive.minutes, marginMin: PICKUP_MARGIN.station }) : null;
+  useEffect(() => {
+    if (candidate === null) return;
+    setSteady((s) => steadyNext(s, candidate, Date.now()));
+  }, [candidate]);
+  const leaveMs = steady ? steady.shownMs : null;
+  const earlier = earlierNotice(steady, now);
+  const stage = leaveStage(leaveMs, now);
+
+  useEffect(() => {
+    if (leaveMs === null) return;
+    if (!firstAnswer.current) {
+      firstAnswer.current = true;
+      track('funktion', 0, 'hamta_svar');
+      return;
+    }
+    // Skärmläsaren får höra en ny tid, bara när den faktiskt flyttats (minst 3 min, se leaveBy).
+    setSaid(t(`Ny tid. Åk senast klockan ${clock(leaveMs).replace(':', '.')}.`, `New time. Leave by ${clock(leaveMs)}.`));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [leaveMs]);
+
+  // Adressförslag medan man skriver.
+  useEffect(() => {
+    const q = query.trim();
+    if (q.length < 3 || origin) {
+      setHits([]);
+      return;
+    }
+    let alive = true;
+    const timer = setTimeout(async () => {
+      try {
+        const near = to ? `&lat=${to.lat}&lon=${to.lon}` : '';
+        const res = await fetch(`/api/trafik?action=places&q=${encodeURIComponent(q)}${near}`);
+        const data = await res.json();
+        if (alive) setHits(Array.isArray(data.places) ? (data.places as Place[]).filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon)).slice(0, 4) : []);
+      } catch {
+        if (alive) setHits([]);
+      }
+    }, 350);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, origin, toKey]);
+
+  function startPickup() {
+    setPicking(true);
+    track('funktion', 0, 'jag_hamtar');
+  }
+
+  function locateMe() {
+    setLocError('');
+    if (!navigator.geolocation) {
+      setLocError(t('Platsen går inte att använda här. Skriv en adress i stället.', "Location isn't available here. Type an address instead."));
+      return;
+    }
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        setLocating(false);
+        setOrigin({ lat: p.coords.latitude, lon: p.coords.longitude });
+        setOriginName(t('din plats', 'your location'));
+      },
+      () => {
+        setLocating(false);
+        setLocError(t('Fick ingen plats. Skriv en adress i stället.', 'No location. Type an address instead.'));
+      },
+      { enableHighAccuracy: false, timeout: 10_000, maximumAge: 300_000 }
+    );
+  }
+
+  function changePlace() {
+    setOrigin(null);
+    setOriginName('');
+    setDrive(null);
+    setSteady(null);
+    firstAnswer.current = false;
+    setQuery('');
+  }
+
+  const big: React.CSSProperties = {
+    margin: 0,
+    fontFamily: fonts.display,
+    fontWeight: 800,
+    fontSize: 'clamp(56px, 18vw, 96px)',
+    lineHeight: 1,
+    letterSpacing: '-0.03em',
+    fontVariantNumeric: 'tabular-nums',
+  };
+  const label: React.CSSProperties = { fontSize: 'var(--fs-2)', fontWeight: 700, color: colors.textDim, margin: 0 };
+  const primary: React.CSSProperties = {
+    width: '100%',
+    minHeight: '48px',
+    border: 'none',
+    borderRadius: 'var(--radius-control)',
+    backgroundColor: colors.text,
+    color: colors.bg,
+    fontFamily: fonts.display,
+    fontSize: 'var(--fs-3)',
+    fontWeight: 800,
+    cursor: 'pointer',
+  };
+  const rowButton: React.CSSProperties = {
+    display: 'block',
+    width: '100%',
+    minHeight: '48px',
+    padding: '10px 0',
+    border: 'none',
+    borderBottom: `1px solid ${colors.border}`,
+    background: 'none',
+    color: colors.text,
+    textAlign: 'left',
+    fontSize: 'var(--fs-3)',
+    fontWeight: 700,
+    cursor: 'pointer',
+  };
+
+  const homeLink = (
+    <a href="/?utm_source=hamta" className="row-link" style={{ display: 'inline-flex', alignItems: 'center', minHeight: '44px', color: colors.text, fontWeight: 700 }}>
+      {t('Själv på väg någonstans? Avgångar nära dig →', 'Travelling yourself? Departures near you →')}
+    </a>
+  );
+
+  let body: React.ReactNode;
+  if (bad) {
+    body = <p>{t('Länken är inte hel. Be den som skickade den att dela igen.', 'The link is incomplete. Ask the sender to share it again.')}</p>;
+  } else if (!journey && error) {
+    body = (
+      <p>
+        {error === 'net'
+          ? t('Kunde inte hämta tåget just nu. Sidan försöker igen.', 'Could not fetch the train right now. Trying again.')
+          : t(`Hittade inget tåg ${link?.number} den dagen.`, `Found no train ${link?.number} that day.`)}
+      </p>
+    );
+  } else if (!journey || !link) {
+    body = <p style={{ color: colors.textDim }}>{t('Hämtar tåget…', 'Loading the train…')}</p>;
+  } else if (over) {
+    body = (
+      <>
+        <p>{t('Den här resan är slut.', 'This trip has ended.')}</p>
+        {homeLink}
+      </>
+    );
+  } else if (!stop) {
+    body = <p>{t(`Tåget stannar inte i ${link.name} i dag.`, `The train doesn't stop at ${link.name} today.`)}</p>;
+  } else if (stop.cancelled) {
+    body = (
+      <p style={{ color: colors.amber, fontWeight: 700 }}>
+        {t(`${trainName} är inställt till ${stationName}. Hör av dig till den du skulle hämta.`, `${trainName} is cancelled to ${stationName}. Check with the person you are picking up.`)}
+      </p>
+    );
+  } else if (arrived) {
+    body = (
+      <>
+        <p style={{ ...big, fontSize: 'clamp(40px, 12vw, 64px)' }}>{t('Framme', 'Arrived')} {shown}</p>
+        <p style={{ margin: '8px 0 20px' }}>{stop.track ? `${t('Spår', 'Track')} ${stop.track}.` : ''}</p>
+        {homeLink}
+      </>
+    );
+  } else {
+    const status = live
+      ? delay
+        ? t(`Beräknas ${shown} (+${delay}).`, `Expected ${shown} (+${delay}).`)
+        : t('I tid.', 'On time.')
+      : t('Tidtabell. Realtiden kommer när tåget har gått.', 'Timetable. Live times start once the train is running.');
+    body = (
+      <>
+        <p style={label}>
+          {trainName} → {stationName}
+        </p>
+        <p
+          style={big}
+          aria-label={t(
+            `${trainName} kommer till ${stationName} klockan ${shown.replace(':', '.')}${delay ? `, ${delay} minuter sent` : ''}.`,
+            `${trainName} arrives at ${stationName} at ${shown}${delay ? `, ${delay} minutes late` : ''}.`
+          )}
+        >
+          <span key={shown} className="tick-in" style={{ display: 'inline-block' }}>
+            {shown}
+          </span>
+        </p>
+        <p style={{ margin: '8px 0 0' }}>
+          {status}
+          {stop.track ? ` ${t('Spår', 'Track')} ${stop.track}.` : ''}
+        </p>
+        {journey.position ? <p style={{ margin: '2px 0 0', color: colors.textDim }}>{trainPosition(journey.position, lang)}</p> : null}
+        <div style={{ height: '1px', backgroundColor: colors.text, margin: '18px 0' }} aria-hidden="true" />
+
+        {leaveMs !== null && drive ? (
+          <section aria-label={t('När du ska åka', 'When to leave')}>
+            <p style={label}>{t('Åk senast', 'Leave by')}</p>
+            <p
+              style={{ ...big, color: stage === 'now' || stage === 'late' ? colors.amber : colors.text }}
+              aria-label={t(
+                `Åk senast klockan ${clock(leaveMs).replace(':', '.')}. Tåget kommer ${shown.replace(':', '.')}. Körtid cirka ${drive.minutes} minuter, utan trafik.`,
+                `Leave by ${clock(leaveMs)}. The train arrives ${shown}. Driving time about ${drive.minutes} minutes, without traffic.`
+              )}
+            >
+              <span key={leaveMs} className="tick-in" style={{ display: 'inline-block' }}>
+                {clock(leaveMs)}
+              </span>
+            </p>
+            <p style={{ margin: '8px 0 0', fontWeight: 700 }}>
+              {stage === 'early'
+                ? t('Du hinner. Åk, kör inte fort.', 'You have time. Drive calmly.')
+                : stage === 'soon'
+                ? t(`Åk om ${Math.max(1, Math.round((leaveMs - now) / 60_000))} min.`, `Leave in ${Math.max(1, Math.round((leaveMs - now) / 60_000))} min.`)
+                : stage === 'now'
+                ? t('Åk nu.', 'Leave now.')
+                : t('Åk nu. Du kommer några minuter efter tåget.', 'Leave now. You will be a few minutes after the train.')}
+            </p>
+            <p style={{ margin: '4px 0 0', color: colors.textDim }}>
+              {t(
+                `Körtid ca ${drive.minutes} min, utan trafik, plus ${PICKUP_MARGIN.station} min att parkera.`,
+                `About ${drive.minutes} min by car, without traffic, plus ${PICKUP_MARGIN.station} min to park.`
+              )}
+            </p>
+            {earlier !== null ? (
+              <p style={{ margin: '8px 0 0', color: colors.amber, fontWeight: 700 }}>
+                {t(`Tidigare än nyss, var ${clock(earlier)}.`, `Earlier than before, was ${clock(earlier)}.`)}
+              </p>
+            ) : null}
+            <p style={{ margin: '12px 0 0', fontSize: 'var(--fs-2)', color: colors.textDim }}>
+              {t('Från', 'From')} {originName}.{' '}
+              <button type="button" onClick={changePlace} className="row-link" style={{ minHeight: '44px', border: 'none', background: 'none', padding: 0, color: colors.text, fontWeight: 700, textDecoration: 'underline', cursor: 'pointer' }}>
+                {t('Ändra', 'Change')}
+              </button>
+            </p>
+          </section>
+        ) : origin ? (
+          <p style={{ color: colors.textDim }}>
+            {driveError
+              ? !to
+                ? t('Körtid saknas för den här stationen.', 'No driving time for this station.')
+                : t('Körtiden går inte att räkna just nu. Försöker igen om en stund.', "Can't work out the driving time right now. Trying again shortly.")
+              : t('Räknar körtiden…', 'Working out the driving time…')}
+          </p>
+        ) : !picking ? (
+          <button type="button" onClick={startPickup} className="press" style={primary}>
+            {t('Jag hämtar', "I'm picking up")}
+          </button>
+        ) : (
+          <div>
+            <button type="button" onClick={locateMe} style={rowButton} disabled={locating}>
+              {locating ? t('Hämtar platsen…', 'Finding you…') : t('Använd min plats', 'Use my location')}
+            </button>
+            <label htmlFor="hamta-adress" style={{ display: 'block', marginTop: '14px', fontSize: 'var(--fs-2)', fontWeight: 700 }}>
+              {t('Eller skriv var du åker från', 'Or type where you leave from')}
+            </label>
+            <input
+              id="hamta-adress"
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              autoComplete="street-address"
+              enterKeyHint="search"
+              placeholder={t('Adress eller plats', 'Address or place')}
+              style={{
+                width: '100%',
+                boxSizing: 'border-box',
+                minHeight: '48px',
+                marginTop: '6px',
+                padding: '0 12px',
+                borderRadius: 'var(--radius-control)',
+                border: `1px solid ${colors.borderStrong}`,
+                backgroundColor: colors.surface,
+                color: colors.text,
+                fontSize: '16px',
+              }}
+            />
+            {hits.length ? (
+              <ul style={{ listStyle: 'none', margin: '6px 0 0', padding: 0 }}>
+                {hits.map((h, i) => (
+                  <li key={`${h.name}-${i}`}>
+                    <button
+                      type="button"
+                      style={{ ...rowButton, fontWeight: 400 }}
+                      onClick={() => {
+                        setOrigin({ lat: h.lat as number, lon: h.lon as number });
+                        setOriginName(h.name);
+                        setHits([]);
+                      }}
+                    >
+                      <strong>{h.name}</strong>
+                      {h.detail ? <span style={{ color: colors.textDim }}> · {h.detail}</span> : null}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {locError ? <p style={{ color: colors.amber, fontWeight: 700 }}>{locError}</p> : null}
+            <p style={{ margin: '10px 0 0', fontSize: 'var(--fs-2)', color: colors.textDim }}>
+              {t('Platsen används bara för körtiden och sparas inte.', 'Your location is only used for the driving time and is not stored.')}
+            </p>
+          </div>
+        )}
+        <p style={{ margin: '24px 0 0', fontSize: 'var(--fs-1)', color: colors.textDim }}>
+          {updated
+            ? t(`Uppdaterat ${clock(updated)} · var 60:e sekund`, `Updated ${clock(updated)} · every 60 seconds`)
+            : ''}
+        </p>
+      </>
+    );
+  }
+
+  return (
+    <main style={{ maxWidth: '32rem', margin: '0 auto' }}>
+      <a href="/?utm_source=hamta" style={{ display: 'block', color: colors.text, textDecoration: 'none' }}>
+        <span style={{ display: 'block', fontFamily: fonts.display, fontWeight: 800, fontSize: 'var(--fs-4)', letterSpacing: '-0.035em', paddingBottom: '8px', borderBottom: `2px solid var(--accent-line, ${colors.text})` }}>
+          alltid i tid
+        </span>
+      </a>
+      <h1 className="sr-only">{t(`Hämta vid ${stationName}`, `Pick up at ${stationName}`)}</h1>
+      <div className="hero-card" style={{ marginTop: '18px', padding: '18px', borderRadius: 'var(--radius-card)', backgroundColor: colors.surface, color: colors.text }}>
+        {body}
+      </div>
+      <p aria-live="polite" className="sr-only">
+        {said}
+      </p>
+    </main>
+  );
+}

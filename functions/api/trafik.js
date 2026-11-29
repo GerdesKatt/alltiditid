@@ -23,6 +23,7 @@ import { shortLineName, trackText } from '../../lib/lineNames.mjs';
 import { summarize } from '../../lib/punctuality.mjs';
 import { rainSoon, smhiUrls } from '../../lib/rain.mjs';
 import { weeklyStats } from '../../lib/usage.mjs';
+import { MAX_DRIVE_KM, crowKm, parseRoute, roundPoint } from '../../lib/drive.mjs';
 import { statsHtml } from '../../lib/statsPage.mjs';
 
 function parseTimeToMinutes(timeStr) {
@@ -3120,6 +3121,9 @@ const FLIGHT_STALE_SECONDS = 86400;
 const FLIGHT_CALLS_PER_DAY = 150;
 const WAIT_CACHE_SECONDS = 300;
 const WAIT_CALLS_PER_DAY = 150;
+/** Körtider per dygn (Geoapify, 1 kredit var). Gratisplanen har 3 000 krediter som delas med adressökningen. */
+const DRIVE_CALLS_PER_DAY = 1500;
+const DRIVE_CACHE_SECONDS = 600;
 const FLIGHTCOUNT_CALLS_PER_DAY = 20;
 /** Prognosen räknas om högst så här ofta per flygplats och datum. */
 const FORECAST_CACHE_SECONDS = 1800;
@@ -3251,6 +3255,7 @@ const DAILY_LIMITS = {
   'resrobot-plan': PLAN_CALLS_PER_DAY,
   'resrobot-tidtabell': TIMETABLE_FALLBACK_PER_DAY,
   places: PLACES_CALLS_PER_DAY,
+  'geoapify-route': DRIVE_CALLS_PER_DAY,
   gtfsrt: GTFS_RT_DAILY_LIMIT,
 };
 
@@ -3994,6 +3999,50 @@ export async function onRequest(context) {
   }
 }
 
+
+/**
+ * POST action=drive med { from: { lat, lon }, to: { lat, lon } }: körtid utan trafik, för Hämta.
+ * Positionen skickas i innehållet, avrundas till cirka 100 m och sparas inte. Svaret cachas
+ * tio minuter per avrundad sträcka, så att sidan kan fråga om utan att krediterna tar slut.
+ */
+async function handleDrive(request, env, context) {
+  if (request.method !== 'POST') return jsonResponse({ error: 'Använd POST med { from, to }.' }, 405, { Allow: 'POST' });
+  let body = null;
+  try {
+    body = await request.json();
+  } catch {
+    body = null;
+  }
+  const from = roundPoint(body && body.from, 3);
+  const to = roundPoint(body && body.to, 4);
+  if (!from || !to || !inSweden(from.lat, from.lon) || !inSweden(to.lat, to.lon)) {
+    return jsonResponse({ error: 'Ange två platser i Sverige.' }, 400);
+  }
+  if (crowKm(from, to) > MAX_DRIVE_KM) return jsonResponse({ error: 'För långt för att räkna körtid.' }, 400);
+  const key = env && env.GEOAPIFY_KEY;
+  if (!key) return jsonResponse({ error: 'Körtid saknas just nu.' }, 503);
+  const cacheKey = new Request(`https://cache.alltiditid.se/drive-v1/${from.lat},${from.lon}/${to.lat},${to.lon}`);
+  const cached = await cacheGet(cacheKey);
+  if (cached) return cached;
+  if (!(await allowCall(env, 'geoapify-route', DRIVE_CALLS_PER_DAY))) {
+    return jsonResponse({ error: 'Körtid saknas just nu.' }, 503);
+  }
+  let route = null;
+  try {
+    const res = await upstreamFetch(
+      `https://api.geoapify.com/v1/routing?waypoints=${from.lat},${from.lon}|${to.lat},${to.lon}&mode=drive&apiKey=${encodeURIComponent(key)}`,
+      { signal: AbortSignal.timeout(8000) }
+    );
+    if (res.ok) route = parseRoute(await res.json());
+  } catch {
+    route = null;
+  }
+  if (!route) return jsonResponse({ error: 'Kunde inte räkna körtiden just nu.' }, 502);
+  const fresh = jsonResponse({ ...route, traffic: false }, 200, { 'Cache-Control': `public, max-age=${DRIVE_CACHE_SECONDS}` });
+  await cachePut(cacheKey, fresh.clone(), context);
+  return fresh;
+}
+
 async function route(context) {
   const { request, env } = context;
   const url = new URL(request.url);
@@ -4016,6 +4065,7 @@ async function route(context) {
     if (action === 'trivia') return await handleTrivia(url, context);
     if (action === 'punctuality') return await handlePunctuality(url, env, context);
     if (action === 'rain') return await handleRain(url, context);
+    if (action === 'drive') return await handleDrive(request, env, context);
   } catch {
     return jsonResponse({ error: 'Ett fel uppstod vid hämtning av flygdata.' }, 500);
   }

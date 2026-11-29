@@ -5,13 +5,13 @@ import { recordArrival, recordArrivalWeek } from '../lib/receipts';
 import type { Connection, SavedByte } from '../lib/byte';
 import { colors, fonts } from './styles';
 import { compensationLink } from '../lib/compensation';
-import { buildArrivalMessage } from '../lib/arrivalMessage.mjs';
+import { buildArrivalMessage, pickupLink } from '../lib/arrivalMessage.mjs';
 import { track } from '../lib/track';
 import TellFriend from './TellFriend';
 import { lineLabel, trackLabel, trainPosition, useLang } from '../lib/i18n';
 
 type Part = { scheduled: string; estimated?: string; actual?: string; delay: number };
-type Stop = { name: string; arrival?: Part; departure?: Part; passed?: boolean };
+type Stop = { name: string; signature?: string; arrival?: Part; departure?: Part; passed?: boolean };
 type Journey = { number: string; date?: string; product: string; operator?: string; to?: string; position?: string; stops: Stop[] };
 
 const smallButton: React.CSSProperties = {
@@ -140,6 +140,8 @@ export default function MyTrainCard({
             scheduled: homeArr.scheduled,
             expected: homeArr.estimated,
             delay: homeArr.delay,
+            // Hämta: den som får meddelandet ser tåget live och när hen ska åka.
+            link: pickupLink({ number: journey.number, date: journey.date || '', signature: home.signature || '', stop: home.name }),
           },
           lang
         )

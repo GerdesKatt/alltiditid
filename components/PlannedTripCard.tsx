@@ -109,11 +109,22 @@ export default function PlannedTripCard({ planned, now, onRemove }: Props) {
   // Långt kvar (i morgon, eller fler än tre timmar): en kompakt rad, så att Nu-vyn visar nuet.
   const [expanded, setExpanded] = useState(false);
   if (!isNear(planned, now) && !expanded) {
+    // Kvällen före (juryn 29 nov 2026): när man ska gå, i grått och märkt tidtabell,
+    // så att väckarklockan kan ställas. Realtiden räknas in på resdagen.
+    const pre = nextStep(trip, now, { luggage });
+    const leave =
+      pre.kind === 'before' && pre.walk
+        ? new Date(pre.leaveAt).toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' })
+        : '';
     return (
       <button
         type="button"
         onClick={() => setExpanded(true)}
-        aria-label={t(`Din resa ${day} ${trip.dep} till ${planned.to}. Visa`, `Your trip ${day} ${trip.dep} to ${planned.to}. Show`)}
+        aria-label={
+          leave
+            ? t(`Din resa ${day} till ${planned.to}. Gå klockan ${leave.replace(':', '.')}${today ? '' : ', enligt tidtabellen'}. Visa`, `Your trip ${day} to ${planned.to}. Leave at ${leave}${today ? '' : ', by the timetable'}. Show`)
+            : t(`Din resa ${day} ${trip.dep} till ${planned.to}. Visa`, `Your trip ${day} ${trip.dep} to ${planned.to}. Show`)
+        }
         style={{
           display: 'flex',
           alignItems: 'baseline',
@@ -133,12 +144,13 @@ export default function PlannedTripCard({ planned, now, onRemove }: Props) {
         }}
       >
         <span style={label}>{day}</span>
-        <span style={{ fontFamily: fonts.display, fontWeight: 800, fontSize: 'var(--fs-4)', fontVariantNumeric: 'proportional-nums' }}>
-          {trip.dep}
+        <span style={{ fontFamily: fonts.display, fontWeight: 800, fontSize: 'var(--fs-4)', fontVariantNumeric: 'proportional-nums', color: leave && !today ? colors.textDim : colors.text }}>
+          {leave ? `${t('Gå', 'Leave')} ${leave}` : trip.dep}
         </span>
         <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 'var(--fs-2)' }}>
           {t('till', 'to')} {planned.to}
           {anchor ? ` · ${anchor.label} ${anchor.dep}` : ''}
+          {leave && !today ? ` · ${t('tidtabell', 'timetable')}` : ''}
         </span>
         <span aria-hidden="true" style={{ fontSize: 'var(--fs-2)', color: colors.textDim }}>
           →

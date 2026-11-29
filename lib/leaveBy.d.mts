@@ -1,0 +1,11 @@
+export const MIN_SHIFT_MIN: number;
+export const FREEZE_LATER_MIN: number;
+export const EARLIER_NOTICE_MS: number;
+export const PICKUP_MARGIN: { station: number; airport: number };
+export type Steady = { shownMs: number; pendingMs?: number | null; earlierFromMs?: number | null; earlierAt?: number | null };
+export function leaveByMs(p: { targetMs: number; travelMin: number; marginMin?: number }): number | null;
+export function steadyNext(prev: Steady | null, candidateMs: number | null, nowMs: number): Steady | null;
+export function earlierNotice(steady: Steady | null, nowMs: number): number | null;
+export function leaveStage(leaveMs: number | null, nowMs: number): 'early' | 'soon' | 'now' | 'late';
+export function clock(ms: number | null): string;
+export function atLocal(date: string, time: string): number;

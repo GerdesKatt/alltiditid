@@ -8,8 +8,11 @@
 //    kör inget JavaScript, därför görs det här och inte i appen.
 // 3. Korta länkar för QR-lappar (/q/cafe-x/slussen) skickas vidare med koden som
 //    källa (lib/shortLink.mjs).
+// 4. En Hämta-länk (/hamta?tag=…&n=Lund%20C) får stationens namn i titeln, men aldrig ett
+//    klockslag: förhandsvisningen cachas och tiden blir snabbt fel (lib/pickupMeta.mjs).
 
 import { shortLinkTarget } from '../lib/shortLink.mjs';
+import { pickupMeta } from '../lib/pickupMeta.mjs';
 
 const SHORT_HOSTS = new Set(['resx.se', 'www.resx.se']);
 const SITE = 'https://alltiditid.se';
@@ -59,6 +62,18 @@ export async function onRequest(context) {
   }
 
   const response = await context.next();
+  if (request.method === 'GET' && (url.pathname === '/hamta' || url.pathname === '/hamta/')) {
+    const meta = pickupMeta(url);
+    if (!meta || !(response.headers.get('Content-Type') || '').includes('text/html')) return response;
+    return new HTMLRewriter()
+      .on('title', new SetContent(meta.title))
+      .on('meta[name="description"]', new SetAttr(meta.description))
+      .on('meta[property="og:title"]', new SetAttr(meta.ogTitle))
+      .on('meta[property="og:description"]', new SetAttr(meta.description))
+      .on('meta[name="twitter:title"]', new SetAttr(meta.ogTitle))
+      .on('meta[name="twitter:description"]', new SetAttr(meta.description))
+      .transform(response);
+  }
   if (request.method !== 'GET' || url.pathname !== '/') return response;
   const stop = stopFromUrl(url);
   if (!stop) return response;
