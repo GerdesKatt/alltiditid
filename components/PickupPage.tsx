@@ -12,9 +12,32 @@ type Stop = { name: string; signature?: string; arrival?: Part; departure?: Part
 type Journey = { number: string; date: string; product?: string; operator?: string; position?: string; stops: Stop[] };
 type Point = { lat: number; lon: number };
 type Place = { name: string; detail?: string; lat?: number; lon?: number };
+type RoadEvent = { id: string; kind: string; severity: number; road: string; place: string; lanes: number };
+type Drive = { minutes: number; delayMin: number | null; events: RoadEvent[]; checkedAt: string | null };
+
+const EVENT_NAME: Record<string, [string, string]> = {
+  accident: ['Olycka', 'Accident'],
+  obstacle: ['Hinder', 'Obstruction'],
+  roadwork: ['Vägarbete', 'Roadworks'],
+  restriction: ['Begränsning', 'Restriction'],
+  info: ['Trafikinformation', 'Traffic notice'],
+};
+
+/** "Olycka på väg 73, Handen. 1 körfält avstängt." Neutral text, ingen gissning om kö. */
+function eventText(ev: RoadEvent, lang: string) {
+  const en = lang === 'en';
+  const [sv, eng] = EVENT_NAME[ev.kind] || EVENT_NAME.info;
+  const num = ev.road.replace(/^väg\s*/i, '').trim();
+  const roadName = !num ? '' : /^E\s?\d/i.test(num) ? num.toUpperCase().replace(/\s/g, '') : `${en ? 'road' : 'väg'} ${num}`;
+  const road = roadName ? `${en ? ' on' : ' på'} ${roadName}` : '';
+  const place = ev.place ? `, ${ev.place.replace(/[.\s]+$/, '')}` : '';
+  const lanes = ev.lanes > 0 ? (en ? ` ${ev.lanes} lane${ev.lanes > 1 ? 's' : ''} closed.` : ` ${ev.lanes} körfält avstängt.`) : '';
+  return `${en ? eng : sv}${road}${place}.${lanes}`;
+}
 
 const TRAIN_REFRESH_MS = 60_000;
-const DRIVE_REFRESH_MS = 10 * 60_000;
+// Var tredje minut: vägen cachas tio minuter på servern, händelser och kö två minuter.
+const DRIVE_REFRESH_MS = 3 * 60_000;
 
 function readLink() {
   const p = new URLSearchParams(window.location.search);
@@ -58,7 +81,7 @@ export default function PickupPage() {
   const [locError, setLocError] = useState('');
   const [query, setQuery] = useState('');
   const [hits, setHits] = useState<Place[]>([]);
-  const [drive, setDrive] = useState<{ minutes: number } | null>(null);
+  const [drive, setDrive] = useState<Drive | null>(null);
   const [driveError, setDriveError] = useState('');
   const [steady, setSteady] = useState<Steady | null>(null);
   const [said, setSaid] = useState('');
@@ -133,7 +156,12 @@ export default function PickupPage() {
           setDriveError(data.error || 'drive');
           return;
         }
-        setDrive({ minutes: data.minutes });
+        setDrive({
+          minutes: data.minutes,
+          delayMin: Number.isFinite(data.delayMin) ? data.delayMin : null,
+          events: Array.isArray(data.events) ? data.events : [],
+          checkedAt: typeof data.checkedAt === 'string' ? data.checkedAt : null,
+        });
         setDriveError('');
       } catch {
         if (alive) setDriveError('net');
@@ -151,12 +179,13 @@ export default function PickupPage() {
   }, [origin?.lat, origin?.lon, toKey]);
 
   // Klockslaget, med samma regel som Min resa och Flyg: tidigare direkt, senare först när det ligger fast.
-  const candidate = targetMs !== null && drive ? leaveByMs({ targetMs, travelMin: drive.minutes, marginMin: PICKUP_MARGIN.station }) : null;
+  const candidate = targetMs !== null && drive ? leaveByMs({ targetMs, travelMin: drive.minutes + (drive.delayMin || 0), marginMin: PICKUP_MARGIN.station }) : null;
   useEffect(() => {
     if (candidate === null) return;
     setSteady((s) => steadyNext(s, candidate, Date.now()));
   }, [candidate]);
   const leaveMs = steady ? steady.shownMs : null;
+  const driveTotal = drive ? drive.minutes + (drive.delayMin || 0) : 0;
   const earlier = earlierNotice(steady, now);
   const stage = leaveStage(leaveMs, now);
 
@@ -346,8 +375,8 @@ export default function PickupPage() {
             <p
               style={{ ...big, color: stage === 'now' || stage === 'late' ? colors.amber : colors.text }}
               aria-label={t(
-                `Åk senast klockan ${clock(leaveMs).replace(':', '.')}. Tåget kommer ${shown.replace(':', '.')}. Körtid cirka ${drive.minutes} minuter, utan trafik.`,
-                `Leave by ${clock(leaveMs)}. The train arrives ${shown}. Driving time about ${drive.minutes} minutes, without traffic.`
+                `Åk senast klockan ${clock(leaveMs).replace(':', '.')}. Tåget kommer ${shown.replace(':', '.')}. Körtid cirka ${driveTotal} minuter, ${drive.delayMin === null ? 'utan trafik' : 'med trafiken nu'}.`,
+                `Leave by ${clock(leaveMs)}. The train arrives ${shown}. Driving time about ${driveTotal} minutes, ${drive.delayMin === null ? 'without traffic' : 'with traffic now'}.`
               )}
             >
               <span key={leaveMs} className="tick-in" style={{ display: 'inline-block' }}>
@@ -364,11 +393,44 @@ export default function PickupPage() {
                 : t('Åk nu. Du kommer några minuter efter tåget.', 'Leave now. You will be a few minutes after the train.')}
             </p>
             <p style={{ margin: '4px 0 0', color: colors.textDim }}>
-              {t(
-                `Körtid ca ${drive.minutes} min, utan trafik, plus ${PICKUP_MARGIN.station} min att parkera.`,
-                `About ${drive.minutes} min by car, without traffic, plus ${PICKUP_MARGIN.station} min to park.`
-              )}
+              {drive.delayMin === null
+                ? t(
+                    `Körtid ca ${drive.minutes} min, utan trafik, plus ${PICKUP_MARGIN.station} min att parkera.`,
+                    `About ${drive.minutes} min by car, without traffic, plus ${PICKUP_MARGIN.station} min to park.`
+                  )
+                : drive.delayMin > 0
+                ? t(
+                    `Körtid ca ${driveTotal} min med kön nu (+${drive.delayMin}), plus ${PICKUP_MARGIN.station} min att parkera.`,
+                    `About ${driveTotal} min by car with traffic now (+${drive.delayMin}), plus ${PICKUP_MARGIN.station} min to park.`
+                  )
+                : t(
+                    `Körtid ca ${drive.minutes} min, ingen kö just nu, plus ${PICKUP_MARGIN.station} min att parkera.`,
+                    `About ${drive.minutes} min by car, no queues right now, plus ${PICKUP_MARGIN.station} min to park.`
+                  )}
             </p>
+            {drive.events.length ? (
+              <ul aria-label={t('På vägen', 'On the way')} style={{ listStyle: 'none', margin: '10px 0 0', padding: 0 }}>
+                {drive.events.map((ev) => {
+                  const serious = (ev.kind === 'accident' || ev.kind === 'obstacle') && ev.severity >= 4;
+                  return (
+                    <li key={ev.id} style={{ margin: '4px 0 0', fontWeight: serious ? 700 : 400, color: serious ? colors.amber : colors.text }}>
+                      {serious ? <span aria-hidden="true">⚠ </span> : null}
+                      {eventText(ev, lang)}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : null}
+            {drive.checkedAt ? (
+              <p style={{ margin: '6px 0 0', fontSize: 'var(--fs-2)', color: colors.textDim }}>
+                {drive.events.length
+                  ? t(`Trafikverket, mest statliga vägar · ${drive.checkedAt}`, `Swedish Transport Administration, mostly state roads · ${drive.checkedAt}`)
+                  : t(
+                      `Inga olyckor eller hinder på vägen enligt Trafikverket (mest statliga vägar) · ${drive.checkedAt}`,
+                      `No accidents or obstructions on the way, says the Swedish Transport Administration (mostly state roads) · ${drive.checkedAt}`
+                    )}
+              </p>
+            ) : null}
             {earlier !== null ? (
               <p style={{ margin: '8px 0 0', color: colors.amber, fontWeight: 700 }}>
                 {t(`Tidigare än nyss, var ${clock(earlier)}.`, `Earlier than before, was ${clock(earlier)}.`)}

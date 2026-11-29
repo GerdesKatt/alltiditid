@@ -24,6 +24,7 @@ import { summarize } from '../../lib/punctuality.mjs';
 import { rainSoon, smhiUrls } from '../../lib/rain.mjs';
 import { weeklyStats } from '../../lib/usage.mjs';
 import { MAX_DRIVE_KM, crowKm, parseRoute, roundPoint } from '../../lib/drive.mjs';
+import { delayAlong, eventsAlong, parseSituations, parseTravelTimes, routeLine, thinLine } from '../../lib/roadEvents.mjs';
 import { statsHtml } from '../../lib/statsPage.mjs';
 
 function parseTimeToMinutes(timeStr) {
@@ -3124,6 +3125,8 @@ const WAIT_CALLS_PER_DAY = 150;
 /** Körtider per dygn (Geoapify, 1 kredit var). Gratisplanen har 3 000 krediter som delas med adressökningen. */
 const DRIVE_CALLS_PER_DAY = 1500;
 const DRIVE_CACHE_SECONDS = 600;
+/** Trafikverkets händelser och restider hämtas för hela landet högst så ofta, oavsett antal användare. */
+const ROAD_CACHE_SECONDS = 120;
 const FLIGHTCOUNT_CALLS_PER_DAY = 20;
 /** Prognosen räknas om högst så här ofta per flygplats och datum. */
 const FORECAST_CACHE_SECONDS = 1800;
@@ -4000,8 +4003,132 @@ export async function onRequest(context) {
 }
 
 
+const ROAD_EVENT_TYPES = ['Olycka', 'Hinder', 'Vägarbete', 'Restriktion', 'Viktig trafikinformation'];
+const ROAD_EVENT_INCLUDE = [
+  'Deviation.Id',
+  'Deviation.MessageType',
+  'Deviation.SeverityCode',
+  'Deviation.SeverityText',
+  'Deviation.StartTime',
+  'Deviation.EndTime',
+  'Deviation.ValidUntilFurtherNotice',
+  'Deviation.NumberOfLanesRestricted',
+  'Deviation.RoadNumber',
+  'Deviation.LocationDescriptor',
+  'Deviation.Header',
+  'Deviation.Geometry',
+];
+
+/** Ett Trafikverket-anrop som ger listan för objekttypen, eller null om något går fel. */
+async function trafikverketList(key, objecttype, query) {
+  try {
+    const res = await upstreamFetch(TRAFIKVERKET_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/xml; charset=utf-8' },
+      body: `<REQUEST><LOGIN authenticationkey="${key}" />${query}</REQUEST>`,
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const list = data?.RESPONSE?.RESULT?.[0]?.[objecttype];
+    return Array.isArray(list) ? list : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Hämtar en lista för hela landet ur cachen, eller från Trafikverket och sparar den i två minuter. */
+async function cachedRoadList(name, load, context) {
+  const cacheKey = new Request(`https://cache.alltiditid.se/trafikverket/${name}`);
+  const cached = await cacheGet(cacheKey);
+  if (cached) {
+    try {
+      return await cached.json();
+    } catch {
+      // Hämta om nedan
+    }
+  }
+  const list = await load();
+  if (!list) return [];
+  await cachePut(
+    cacheKey,
+    new Response(JSON.stringify(list), { headers: { 'Cache-Control': `max-age=${ROAD_CACHE_SECONDS}` } }),
+    context
+  );
+  return list;
+}
+
+/** Aktiva olyckor, hinder, vägarbeten och restriktioner i hela landet (Trafikverket Situation, CC0). */
+async function fetchRoadEvents(key, context) {
+  if (!key) return [];
+  return cachedRoadList(
+    'situation-v1',
+    async () => {
+      const types = ROAD_EVENT_TYPES.map((v) => `<EQ name="Deviation.MessageType" value="${v}" />`).join('');
+      const filter = `<FILTER><AND><OR>${types}</OR><OR><GT name="Deviation.EndTime" value="$now" /><EQ name="Deviation.ValidUntilFurtherNotice" value="true" /></OR></AND></FILTER>`;
+      const include = ROAD_EVENT_INCLUDE.map((f) => `<INCLUDE>${f}</INCLUDE>`).join('');
+      // Med INCLUDE blir svaret litet. Godtar Trafikverket inte ett fältnamn, försök utan.
+      const list =
+        (await trafikverketList(key, 'Situation', `<QUERY objecttype="Situation" schemaversion="1.5" limit="5000">${filter}${include}</QUERY>`)) ||
+        (await trafikverketList(key, 'Situation', `<QUERY objecttype="Situation" schemaversion="1.5" limit="5000">${filter}</QUERY>`));
+      return list ? parseSituations(list, Date.now()).map((ev) => (ev.line ? { ...ev, line: thinLine(ev.line, 40) } : ev)) : null;
+    },
+    context
+  );
+}
+
+/** Restid nu mot fritt flöde på Trafikverkets mätta sträckor (Stockholm, Göteborg, Skåne). */
+async function fetchTravelTimes(key, context) {
+  if (!key) return [];
+  return cachedRoadList(
+    'traveltime-v1',
+    async () => {
+      const list = await trafikverketList(key, 'TravelTimeRoute', '<QUERY objecttype="TravelTimeRoute" schemaversion="1.5" limit="2000" />');
+      return list ? parseTravelTimes(list).map((seg) => ({ ...seg, line: thinLine(seg.line, 40) })) : null;
+    },
+    context
+  );
+}
+
+/** Vägen från Geoapify (minuter, km och en glesad linje), cachad tio minuter per avrundad sträcka. */
+async function driveRoute(from, to, env, context) {
+  const cacheKey = new Request(`https://cache.alltiditid.se/drive-v2/${from.lat},${from.lon}/${to.lat},${to.lon}`);
+  const cached = await cacheGet(cacheKey);
+  if (cached) {
+    try {
+      return await cached.json();
+    } catch {
+      // Räkna om nedan
+    }
+  }
+  const key = env && env.GEOAPIFY_KEY;
+  if (!key) return { error: 'Körtid saknas just nu.', status: 503 };
+  if (!(await allowCall(env, 'geoapify-route', DRIVE_CALLS_PER_DAY))) return { error: 'Körtid saknas just nu.', status: 503 };
+  let route = null;
+  try {
+    const res = await upstreamFetch(
+      `https://api.geoapify.com/v1/routing?waypoints=${from.lat},${from.lon}|${to.lat},${to.lon}&mode=drive&apiKey=${encodeURIComponent(key)}`,
+      { signal: AbortSignal.timeout(8000) }
+    );
+    if (res.ok) {
+      const data = await res.json();
+      const parsed = parseRoute(data);
+      if (parsed) route = { ...parsed, line: thinLine(routeLine(data?.features?.[0]?.geometry), 400) };
+    }
+  } catch {
+    route = null;
+  }
+  if (!route) return { error: 'Kunde inte räkna körtiden just nu.', status: 502 };
+  await cachePut(
+    cacheKey,
+    new Response(JSON.stringify(route), { headers: { 'Cache-Control': `max-age=${DRIVE_CACHE_SECONDS}` } }),
+    context
+  );
+  return route;
+}
+
 /**
- * POST action=drive med { from: { lat, lon }, to: { lat, lon } }: körtid utan trafik, för Hämta.
+ * POST action=drive med { from: { lat, lon }, to: { lat, lon } }: körtid, kö och händelser på vägen, för Hämta.
  * Positionen skickas i innehållet, avrundas till cirka 100 m och sparas inte. Svaret cachas
  * tio minuter per avrundad sträcka, så att sidan kan fråga om utan att krediterna tar slut.
  */
@@ -4019,28 +4146,32 @@ async function handleDrive(request, env, context) {
     return jsonResponse({ error: 'Ange två platser i Sverige.' }, 400);
   }
   if (crowKm(from, to) > MAX_DRIVE_KM) return jsonResponse({ error: 'För långt för att räkna körtid.' }, 400);
-  const key = env && env.GEOAPIFY_KEY;
-  if (!key) return jsonResponse({ error: 'Körtid saknas just nu.' }, 503);
-  const cacheKey = new Request(`https://cache.alltiditid.se/drive-v1/${from.lat},${from.lon}/${to.lat},${to.lon}`);
-  const cached = await cacheGet(cacheKey);
-  if (cached) return cached;
-  if (!(await allowCall(env, 'geoapify-route', DRIVE_CALLS_PER_DAY))) {
-    return jsonResponse({ error: 'Körtid saknas just nu.' }, 503);
+  const route = await driveRoute(from, to, env, context);
+  if (route.error) return jsonResponse({ error: route.error }, route.status || 502);
+  // Trafikverket får aldrig stoppa körtiden: saknas nyckel eller svar blir det "utan trafik".
+  const tvKey = env && env.TRAFIKVERKET_API_KEY;
+  const line = Array.isArray(route.line) ? route.line : [];
+  let events = [];
+  let delay = null;
+  let checkedAt = null;
+  if (tvKey && line.length > 1) {
+    const [roadEvents, travelTimes] = await Promise.all([fetchRoadEvents(tvKey, context), fetchTravelTimes(tvKey, context)]);
+    events = eventsAlong(line, roadEvents);
+    delay = delayAlong(line, travelTimes);
+    checkedAt = stockholmClock(Date.now());
   }
-  let route = null;
-  try {
-    const res = await upstreamFetch(
-      `https://api.geoapify.com/v1/routing?waypoints=${from.lat},${from.lon}|${to.lat},${to.lon}&mode=drive&apiKey=${encodeURIComponent(key)}`,
-      { signal: AbortSignal.timeout(8000) }
-    );
-    if (res.ok) route = parseRoute(await res.json());
-  } catch {
-    route = null;
-  }
-  if (!route) return jsonResponse({ error: 'Kunde inte räkna körtiden just nu.' }, 502);
-  const fresh = jsonResponse({ ...route, traffic: false }, 200, { 'Cache-Control': `public, max-age=${DRIVE_CACHE_SECONDS}` });
-  await cachePut(cacheKey, fresh.clone(), context);
-  return fresh;
+  return jsonResponse(
+    {
+      minutes: route.minutes,
+      km: route.km,
+      traffic: delay !== null,
+      delayMin: delay ? delay.minutes : null,
+      events,
+      checkedAt,
+    },
+    200,
+    { 'Cache-Control': 'private, max-age=60' }
+  );
 }
 
 async function route(context) {
