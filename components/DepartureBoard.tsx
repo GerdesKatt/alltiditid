@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Icon, { StarIcon } from './Icon';
 import type { BoardDirection, BoardSource, Departure, Disruption, TransportMode } from '../lib/types';
 import type { ShareResult } from '../lib/share';
@@ -239,6 +239,23 @@ export default function DepartureBoard({
     return hit ? hit.id : null;
   }, [departures, walkMin, unreachable, focusId]);
   const [limit, setLimit] = useState(PAGE_SIZE);
+  // Bara en utfälld rad åt gången: att öppna en fäller ihop den andra (Nils 28 nov).
+  const [openRowId, setOpenRowId] = useState<string | null>(null);
+  // Var den tryckta raden låg på skärmen före bytet, så att den står kvar när raden ovanför fälls ihop.
+  const rowAnchor = useRef<{ el: HTMLElement; top: number } | null>(null);
+  const toggleRow = (item: Departure, button: HTMLButtonElement) => {
+    rowAnchor.current = { el: button, top: button.getBoundingClientRect().top };
+    setOpenRowId((id) => (id === item.id ? null : item.id));
+  };
+  useLayoutEffect(() => {
+    const a = rowAnchor.current;
+    rowAnchor.current = null;
+    if (!a || !a.el.isConnected) return;
+    const shift = a.el.getBoundingClientRect().top - a.top;
+    if (Math.abs(shift) > 1) window.scrollBy({ top: shift, behavior: 'instant' as ScrollBehavior });
+  }, [openRowId]);
+  // Byter man hållplats eller riktning är ingen rad öppen.
+  useEffect(() => setOpenRowId(null), [stopId, direction]);
   // Menyn med det man gör ibland: ankomster, per linje, stationen.
   const [menuOpen, setMenuOpen] = useState(false);
   const [shareNote, setShareNote] = useState<'' | 'copied' | 'failed'>('');
@@ -857,6 +874,8 @@ export default function DepartureBoard({
                   unreachable={unreachable.has(item.id)}
                   alternative={alternatives.get(item.id) || null}
                   onOpen={onRowOpen}
+                  open={openRowId === item.id}
+                  onToggle={toggleRow}
                   clockFirst={mode === 'train'}
                   boardName={stopName}
                   transferNote={byteNoteFor(item)}
