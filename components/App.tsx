@@ -62,7 +62,8 @@ import type { BoardView } from './DepartureBoard';
 
 // Det som inte behövs för första tavlan hämtas först när det öppnas:
 // flyg, tågets hela resa, stationsarket, ombordpanelen och Mitt tåg.
-const FlightView = dynamic(() => import('./FlightView'), { ssr: false });
+// Platshållaren är hög som en skärm, så att texten under inte hoppar när flygtavlan laddats (layoutskift).
+const FlightView = dynamic(() => import('./FlightView'), { ssr: false, loading: () => <div aria-hidden="true" style={{ minHeight: '100svh' }} /> });
 const TrainSheet = dynamic(() => import('./TrainSheet'), { ssr: false });
 const StationSheet = dynamic(() => import('./StationSheet'), { ssr: false });
 const OnBoardPanel = dynamic(() => import('./OnBoardPanel'), { ssr: false });
@@ -838,6 +839,17 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
     if (typeof window !== 'undefined') window.scrollTo({ top: 0 });
   }
 
+  /** "Sök annan resa till X" från ett inställt sparat kort: Min resa med målet ifyllt och sökt. */
+  function planTo(name: string) {
+    track('funktion', 0, 'installt_sok_resa');
+    setGoal(name);
+    setGoalPlace(null);
+    setSuggestOpen(false);
+    changeTab('resa');
+    window.scrollTo({ top: 0 });
+    setTimeout(() => document.getElementById('sok-resa')?.click(), 150);
+  }
+
   /** Sidhuvudets Tidtabell och Om tjänsten: byt till rätt vy, rulla dit och flytta fokus (ChatGPT-panelerna, fynd 4). */
   function focusSection(id: string) {
     window.setTimeout(() => {
@@ -940,6 +952,7 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
   const tripCard =
     myTrip && !planned ? (
         <MyTripCard
+          onPlan={planTo}
           walkMinutes={myTrip.stopId === selectedStop.id ? walkMin : null}
           stopAt={myTrip.stopId === selectedStop.id ? walk.stopAt : null}
           boardTrouble={myTrip.stopId === selectedStop.id && boardTrouble}
@@ -989,6 +1002,7 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
   if (myFlight) savedCards.push({ key: 'flyg', summary: `${t('Mitt flyg', 'My flight')} ${myFlight.flightId} · ${myFlight.scheduledAt.slice(11, 16)}`, node: <MyFlightCard saved={myFlight} now={now} onRemove={() => storeMyFlight(null)} /> });
   if (myTrain) savedCards.push({ key: 'tag', summary: `${t('Mitt tåg', 'My train')} ${myTrain.number}`, node: <MyTrainCard
           train={myTrain}
+          onPlan={planTo}
           onOpen={() => {
             setStationOpen(false);
             setPickByte(false);
@@ -1142,7 +1156,8 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
                   )}{' '}
                   <button
                     type="button"
-                    className="row-link tap-44"
+                    className="row-link"
+                    style={{ display: 'inline-flex', alignItems: 'center', minHeight: '44px', minWidth: '44px', padding: 0, border: 'none', background: 'none', color: 'inherit', font: 'inherit', fontWeight: 700, textDecoration: 'underline', cursor: 'pointer' }}
                     onClick={() => {
                       setMyTrip(replaced.trip);
                       storeMyTrip(replaced.trip);
@@ -1356,6 +1371,8 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
                   storePlannedTrip(next);
                   setMyTrip(null);
                   storeMyTrip(null);
+                  // Upp till det sparade kortet, där också Ångra står (granskningen varv två, punkt 7).
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
               />
               {goal.trim().length >= 2 && hasStop && goalHits.length > 0 ? (
@@ -1539,6 +1556,10 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
       <div className={screen === 'home' ? 'layout layout-home' : 'layout'}>
       <div className="layout-side">
       {tripCardInSide ? tripCard : cardInSide ? autoCard : null}
+      {/* Dator: plats för Nästa-kortet medan tavlan hämtas, så att sökpanelen inte knuffas ned (layoutskift). */}
+      {screen === 'board' && tab === 'trafik' && !skylt && direction === 'departures' && (!restored || loading) && !autoCard && !tripCard ? (
+        <div className="side-card-slot" aria-hidden="true" />
+      ) : null}
       {!skylt && (controlsOpen || (wide && screen === 'board')) ? (
         <SearchPanel
           region={region}

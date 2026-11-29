@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { StarIcon } from './Icon';
+import { track } from '../lib/track';
+import { buildArrivalMessage, pickupLink } from '../lib/arrivalMessage.mjs';
 import { colors, fonts } from './styles';
 import { arrivalAt, loadByte, storeByte, verdict } from '../lib/byte';
 import type { Connection, SavedByte } from '../lib/byte';
@@ -410,6 +412,41 @@ export default function TrainSheet({
           
   );
 
+  // Dela ankomst till en station: text med Hämta-länken, så att den som hämtar ser tåget live.
+  const [sharedAt, setSharedAt] = useState('');
+  async function shareArrivalAt(st: Stop) {
+    if (!journey || !st.arrival) return;
+    track('funktion', 0, 'dela_ankomst_tagresa');
+    const text = buildArrivalMessage(
+      {
+        train: `${journey.product} ${journey.number}`,
+        stop: st.name,
+        scheduled: st.arrival.scheduled,
+        expected: st.arrival.estimated,
+        delay: st.arrival.delay,
+        link: pickupLink({ number: journey.number, date: journey.date || '', signature: st.signature || '', stop: st.name }),
+      },
+      lang
+    );
+    try {
+      if (navigator.share) {
+        await navigator.share({ text });
+        return;
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      setSharedAt(st.name);
+      setTimeout(() => setSharedAt(''), 3000);
+    } catch {
+      // Varken delning eller urklipp: inget att göra.
+    }
+  }
+  // Alla stopp som är kvar är inställda: tåget går inte, och ska inte sparas som mitt tåg.
+  const stopsLeft = journey ? journey.stops.filter((st) => !st.passed) : [];
+  const allCancelled = stopsLeft.length > 0 && stopsLeft.every((st) => st.cancelled);
   const title = journey
     ? `${trip ? lineLabel(journey.product, lang) : journey.product} ${journey.number}`.trim()
     : trip
@@ -442,7 +479,7 @@ export default function TrainSheet({
             {title}
           </h2>
           {journey?.operator ? <span style={{ fontSize: 'var(--fs-2)', color: colors.textDim }}>{journey.operator}</span> : null}
-          {onToggleSaved && journey ? (
+          {onToggleSaved && journey && (trainSaved || !allCancelled) ? (
             <button
               type="button"
               aria-pressed={trainSaved}
@@ -484,7 +521,14 @@ export default function TrainSheet({
         <p style={{ margin: '14px 0 0', color: colors.textDim }}>{t('Hämtar tåget…', 'Loading the train…')}</p>
       ) : (
         <>
-          {journey.position ? (
+          {allCancelled ? (
+            <p role="alert" style={{ margin: '12px 0', fontWeight: 700, fontSize: 'var(--fs-3)', color: colors.cancelledText }}>
+              {t('Inställt hela vägen.', 'Cancelled all the way.')}{' '}
+              <span style={{ fontWeight: 400, color: colors.text }}>
+                {t('Kolla med tågbolaget vilken avgång du får ta i stället.', 'Check with the train company which departure to take instead.')}
+              </span>
+            </p>
+          ) : journey.position ? (
             <p
               aria-live="polite"
               style={{
@@ -576,8 +620,9 @@ export default function TrainSheet({
                   alignItems: 'start',
                   padding: '8px 0',
                   borderTop: i === 0 ? 'none' : `1px solid ${colors.border}`,
-                  opacity: st.passed ? 0.65 : 1,
                 }}
+                // Passerat: sten i stället för genomskinlighet, så att texten håller 4,5:1.
+                className={st.passed ? 'row-unreachable' : undefined}
               >
                 <span
                   aria-hidden="true"
@@ -658,6 +703,12 @@ export default function TrainSheet({
                         style={stopAction(offStation === st.name)}
                       >
                         {offStation === st.name ? `${t('Jag kliver av här', 'I get off here')} ✓` : t('Jag kliver av här', 'I get off here')}
+                      </button>
+                    ) : null}
+                    {i > 0 && !st.passed && !st.cancelled && st.arrival && st.signature && !st.areaId && journey.number ? (
+                      // Hämta-länken direkt från tågets resa, utan att först spara tåget (granskningen varv två, punkt 8).
+                      <button type="button" onClick={() => shareArrivalAt(st)} style={stopAction(false)}>
+                        {sharedAt === st.name ? t('Kopierat, klistra in i ett meddelande', 'Copied, paste it into a message') : t('Dela ankomst hit', 'Share arrival here')}
                       </button>
                     ) : null}
                     {onOpenStation ? (

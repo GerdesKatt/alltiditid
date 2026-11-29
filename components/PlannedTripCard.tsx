@@ -13,6 +13,7 @@ import type { Flight } from '../lib/types';
 import { spotName } from '../lib/stopText';
 import { journeyLine } from '../lib/journeyLine.mjs';
 import CarInstead from './CarInstead';
+import { stationKey } from '../lib/carInstead.mjs';
 
 type Ride = Extract<PlanLeg, { kind: 'ride' }>;
 
@@ -59,8 +60,11 @@ function useAnchorLive(anchor: Anchor | undefined, now: number): Live | null {
           const data = await res.json();
           type S = { name: string; track?: string; cancelled?: boolean; departure?: { scheduled: string; estimated?: string; actual?: string }; arrival?: { scheduled: string; estimated?: string; actual?: string } };
           const stops: S[] = Array.isArray(data.stops) ? data.stops : [];
-          const from = stops.find((x) => x.name === anchor.from);
-          const to = stops.find((x) => x.name === anchor.to);
+          // Resesökningen skriver "Stockholm Centralstation", tåget "Stockholm C": samma station
+          // (granskningen varv två: utan träff sade kortet "Åk nu" till ett inställt tåg).
+          const same = (a: string, b: string) => a === b || stationKey(a) === stationKey(b);
+          const from = stops.find((x) => same(x.name, anchor.from));
+          const to = stops.find((x) => same(x.name, anchor.to));
           if (!from || !active) return;
           setLive({
             rtTime: from.departure?.actual || from.departure?.estimated || '',

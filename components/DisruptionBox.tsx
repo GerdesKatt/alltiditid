@@ -61,6 +61,15 @@ export default function DisruptionBox({ disruptions, inline = false }: Props) {
   const { lang, t } = useLang();
   const [open, setOpen] = useState(false);
   const [dismissed, setDismissed] = useState<string[]>([]);
+  // Escape fäller ihop rutan igen.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open]);
   useEffect(() => setDismissed(loadDismissed()), []);
   const active = disruptions.filter((d) => !dismissed.includes(d.text));
 

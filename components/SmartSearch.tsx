@@ -37,6 +37,8 @@ export default function SmartSearch({ onOpenStop, onGoal, onOpenTrain, onOpenAir
   // "Menade du …?" när sökningen inte gav någon träff (UX-revisionen, fynd 5).
   const [guesses, setGuesses] = useState<StopOption[]>([]);
   const [active, setActive] = useState(-1);
+  // Piltangent höger väljer radens andra val, "Resa hit" (granskningen varv två, punkt 5).
+  const [side, setSide] = useState(false);
   // Sant när hållplatssöket svarade fel, så att "inga träffar" inte visas när det är servern som felar.
   const [failed, setFailed] = useState(false);
   const text = q.trim();
@@ -148,7 +150,8 @@ export default function SmartSearch({ onOpenStop, onGoal, onOpenTrain, onOpenAir
         onSubmit={(e) => {
           e.preventDefault();
           const r = active >= 0 ? rows[active] : best;
-          if (r) choose(r);
+          if (r && side && r.kind === 'stop') tripTo(r.stop);
+          else if (r) choose(r);
         }}
         role="search"
         style={{ position: 'relative' }}
@@ -176,21 +179,31 @@ export default function SmartSearch({ onOpenStop, onGoal, onOpenTrain, onOpenAir
           aria-expanded={rows.length > 0}
           aria-controls="sok-allt-lista"
           aria-describedby={q ? undefined : 'sok-allt-tips'}
-          aria-activedescendant={active >= 0 ? `sok-allt-${active}` : undefined}
+          aria-activedescendant={active >= 0 ? `sok-allt-${active}${side ? '-resa' : ''}` : undefined}
           autoComplete="off"
           enterKeyHint="go"
           value={q}
           onChange={(e) => {
             setQ(e.target.value);
             setActive(-1);
+            setSide(false);
           }}
           onKeyDown={(e) => {
             if (e.key === 'ArrowDown') {
               e.preventDefault();
+              setSide(false);
               setActive((i) => Math.min(rows.length - 1, i + 1));
             } else if (e.key === 'ArrowUp') {
               e.preventDefault();
+              setSide(false);
               setActive((i) => Math.max(-1, i - 1));
+            } else if (e.key === 'ArrowRight' && active >= 0 && rows[active]?.kind === 'stop' && !side) {
+              // Höger: från "Avgångar" till "Resa hit" på samma rad.
+              e.preventDefault();
+              setSide(true);
+            } else if (e.key === 'ArrowLeft' && side) {
+              e.preventDefault();
+              setSide(false);
             } else if (e.key === 'Escape') {
               setQ('');
             }
@@ -233,7 +246,7 @@ export default function SmartSearch({ onOpenStop, onGoal, onOpenTrain, onOpenAir
           {rows.map((r, i) => (
             // Varje handling är ett eget val: raden är bara layout (ChatGPT-panelerna, fynd 9).
             <li key={i} role="presentation" style={{ display: 'flex', borderBottom: `1px solid ${colors.border}` }}>
-              <button type="button" id={`sok-allt-${i}`} role="option" aria-selected={i === active} onClick={() => choose(r)} style={{ ...rowStyle(i === active || (active < 0 && r === best)), borderBottom: 'none', flex: 1, minWidth: 0 }}>
+              <button type="button" id={`sok-allt-${i}`} role="option" tabIndex={-1} aria-selected={i === active && !side} onClick={() => choose(r)} style={{ ...rowStyle((i === active && !side) || (active < 0 && r === best)), borderBottom: 'none', flex: 1, minWidth: 0 }}>
                 {r.kind === 'train' ? (
                   <>
                     <span style={{ flex: 1, fontWeight: 700 }}>
@@ -277,7 +290,9 @@ export default function SmartSearch({ onOpenStop, onGoal, onOpenTrain, onOpenAir
                 <button
                   type="button"
                   role="option"
-                  aria-selected={false}
+                  id={`sok-allt-${i}-resa`}
+                  tabIndex={-1}
+                  aria-selected={i === active && side}
                   onClick={() => tripTo(r.stop)}
                   aria-label={t(`Resa till ${r.stop.name}`, `Trip to ${r.stop.name}`)}
                   style={{ flexShrink: 0, minHeight: '52px', padding: '8px 12px', border: 'none', borderLeft: `1px solid ${colors.border}`, background: 'transparent', color: colors.text, fontSize: 'var(--fs-2)', fontWeight: 700, whiteSpace: 'nowrap', cursor: 'pointer' }}

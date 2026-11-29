@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useLang } from '../lib/i18n';
 import { colors } from './styles';
 
@@ -18,6 +18,16 @@ export default function FeedbackBox({ tab }: { tab: 'trafik' | 'resa' | 'flyg' }
   const [text, setText] = useState('');
   const ready = text.trim().length >= 3 && text.length <= MAX;
   const boxRef = useRef<HTMLElement>(null);
+
+  // Escape stänger formuläret (texten ligger kvar om man öppnar igen).
+  useEffect(() => {
+    if (state !== 'open') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setState('closed');
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [state]);
 
   // Raden ligger fast i nederkant; formuläret öppnas på sin plats sist på sidan, så dit skrollar vi.
   function open() {

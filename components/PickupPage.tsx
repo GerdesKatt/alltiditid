@@ -755,7 +755,7 @@ export default function PickupPage() {
         {t('Hoppa till innehållet', 'Skip to content')}
       </a>
       <Header linkBase="/" />
-    <main id="innehall" tabIndex={-1} style={{ maxWidth: '32rem', margin: '0 auto', paddingBottom: '96px', outline: 'none' }}>
+    <main id="innehall" tabIndex={-1} style={{ maxWidth: 'var(--read-width)', margin: '0 auto', paddingBottom: '96px', outline: 'none' }}>
       <ModeTabs active={null} onChange={goTab} hasJourney={false} />
       <h1 className="sr-only">{t(`Hämta vid ${stationName}`, `Pick up at ${stationName}`)}</h1>
       <div className="invert hero-card" style={{ padding: '14px 18px 16px', fontVariantNumeric: 'proportional-nums' }}>

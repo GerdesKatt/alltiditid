@@ -294,7 +294,8 @@ export default function Home({ stops, ready = true, now, onOpenStop, onOpenTrain
     <div>
       {/* Rubriknavigering med skärmläsare börjar här. Syns inte: ordmärket står redan överst. */}
       <h1 className="sr-only">{t('Avgångar i realtid', 'Departures in real time')}</h1>
-      {ready && fresh ? (
+      {/* Visas redan före uppstarten, så att sidan inte hoppar när den kommer (layoutskift, varv två punkt 10). */}
+      {fresh ? (
         <section aria-label={t('Om appen', 'About the app')} style={{ margin: '0 0 16px' }}>
           <p style={{ margin: 0, fontWeight: 700, fontSize: 'var(--fs-5)', lineHeight: 1.25, color: colors.text }}>
             {t(
@@ -319,6 +320,8 @@ export default function Home({ stops, ready = true, now, onOpenStop, onOpenTrain
         </>
       ) : null}
       {nearFirst ? nearSection : null}
+      {/* Plats för listan medan sparade hållplatser läses in, så att det under inte knuffas ned. */}
+      {!ready ? <div aria-hidden="true" style={{ minHeight: '40rem' }} /> : null}
       {/* Ny och utan position: svaret direkt, utan ett tryck. Tre stora stationer med nästa avgångar. */}
       {ready && fresh && nearby === null && !locating ? (
         <section aria-label={t('Stora stationer', 'Major stations')} style={{ marginBottom: '22px' }}>
@@ -705,7 +708,8 @@ function StopRow({
         </span>
       </button>
         {deps === null ? (
-          <span style={{ display: 'block', marginTop: '8px', fontSize: 'var(--fs-2)', color: colors.textDim }}>{t('Hämtar…', 'Loading…')}</span>
+          // Samma höjd som fyra avgångar, så att raderna under inte knuffas ned när svaret kommer (layoutskift).
+          <span style={{ display: 'block', marginTop: '8px', minHeight: '8.4rem', fontSize: 'var(--fs-2)', color: colors.textDim }}>{t('Hämtar…', 'Loading…')}</span>
         ) : next.length === 0 ? (
           <span style={{ display: 'block', marginTop: '8px', fontSize: 'var(--fs-2)', color: colors.textDim }}>{t('Tomt på tavlan just nu.', 'Nothing on the board right now.')}</span>
         ) : (
