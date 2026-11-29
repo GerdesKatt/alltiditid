@@ -11,9 +11,9 @@ export const metadata: Metadata = {
   description: 'Koll på avgångar, ankomster och förseningar i realtid.',
   icons: {
     icon: [
-      { url: '/favicon-v8.svg', type: 'image/svg+xml' },
+      { url: '/favicon-v7.svg', type: 'image/svg+xml' },
     ],
-    shortcut: '/favicon-v8.svg',
+    shortcut: '/favicon-v7.svg',
     apple: '/apple-touch-icon-v7.png',
   },
   manifest: '/manifest.webmanifest',

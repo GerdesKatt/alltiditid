@@ -37,7 +37,7 @@ När designen ändras: uppdatera designboken, repots `.claude/skills/alltiditid-
 | Gå nu-rosé | `#E8A198` | Kortet när beskedet är Gå nu (mörkt `#43292A`) |
 
 - Rosa = varumärket (blek yta). Orange = varsel: vi lyfter fram när något går fel med tiden (mättad text med ikon). Blanda aldrig ihop.
-- **Signaturen (nov 2026):** orange har en enda fast plats utöver varsel: **pricken över det fristående "i"** i ordmärket, appikonen och favicon. Samma orange detalj som i annonserna, så att bild och app hör ihop. Det är den enda dekorativa orangen; lägg aldrig till fler orange detaljer, ytor eller knappar. Pricken är grafik (inte text), men har ändå 5,1:1 mot betong och 6,6:1 (`#FF6B3D`) mot natt. I appen: klassen `.wm-i` (punktlöst ı + pricken ritad med Archivo 800:s mått), i Windows kontrastläge blir pricken textfärg.
+- **Signaturen (nov 2026):** orange har en enda fast plats utöver varsel: **pricken över det fristående "i"** i ordmärket, appikonen, slutskylten och annonsöverlägget. Favicon (16 px) behåller svart prick, orange blir grumligt i den storleken. Samma orange detalj som i annonserna, så att bild och app hör ihop. Det är den enda dekorativa orangen; lägg aldrig till fler orange detaljer, ytor eller knappar. Pricken är grafik (inte text), men har ändå 5,1:1 mot betong och 6,6:1 (`#FF6B3D`) mot natt. I appen: klassen `.wm-i` (punktlöst ı + pricken ritad med Archivo 800:s mått), i Windows kontrastläge blir pricken textfärg (`forced-color-adjust: none`). På rosé och i annonser används `#FF6B3D`.
 - Grå text på rosa klarar inte kontrast; använd svart eller `#4A4744`.
 - Mörkt läge: strecket överst, valt flikstreck och Nästa-kortets kant blir rosa.
 
@@ -58,7 +58,7 @@ Bara vikterna 400, 700, 800. Inga andra storlekar. Tabulära siffror. Hållplats
 
 **Ordmärket:** "alltid i tid" i Archivo 800, normal bredd, tracking −0,035 em, under ett tunt streck i full bredd. Pricken över det fristående "i" är signalorange (signaturen, se 2). En rad i appen, staplat ("alltid / i tid") i annonser, ikon och slutskylt. Inga versaler.
 
-**App-ikon:** rosa ruta `#F2C4BE`, strecket 60 % upp och 1,8 % tjockt i natt, 10 % sidomarginal, 12 % mot nederkanten, namnet staplat nedtill, pricken över "i" på rad två i signalorange (filer `-v7`). Favicon (`favicon-v8.svg`): bara strecket och ett "i" med orange punkt, på hela pixlar.
+**App-ikon:** rosa ruta `#F2C4BE`, strecket 60 % upp och 1,8 % tjockt i natt, 10 % sidomarginal, 12 % mot nederkanten, namnet staplat nedtill, pricken över "i" på rad två i ljusare signalorange `#FF6B3D` (filer `-v7`), som syns bättre mot rosé och på små ikoner. Favicon (`favicon-v7.svg`): bara strecket och ett "i" med svart punkt, på hela pixlar.
 
 ## 4. Strecket och layout
 
