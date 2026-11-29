@@ -385,8 +385,8 @@ export default function MyTripCard({
           </span>
           {name ? <span className="sr-only">, {name}</span> : null}
         </span>
-        {/* På smala skärmar bryts etiketten under knapparna i stället för att trycka ihop målet. */}
-        <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 0, minWidth: 0 }}>
+        {/* Knapparna ligger alltid överst och etiketten alltid under, på alla bredder, så inget hoppar när texten eller bredden ändras. */}
+        <span style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2, minWidth: 0, flexShrink: 0 }}>
         {/* De tre verktygen hålls ihop på en rad; bara etiketten får brytas. */}
         <span style={{ display: 'inline-flex', flexShrink: 0 }}>
         {canSpeak && head ? (
