@@ -10,7 +10,8 @@
 // Körs av .github/workflows/gatunamn.yml (GitHub har fri väg ut till Overpass), som lägger
 // filerna som en nedladdning; de läggs sedan in i repot med en vanlig PR.
 
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createReadStream, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createInterface } from 'node:readline';
 import { join } from 'node:path';
 import { nameShard } from '../lib/spelling.mjs';
 
@@ -63,22 +64,22 @@ const usable = (s) => s.length >= 3 && s.length <= 50 && /\p{L}{3}/u.test(s) && 
 // OPL från osmium (osmium cat -f opl): taggarna står i fältet som börjar med T, som
 // "Tname=Hjälmsjövägen,highway=residential". Specialtecken skrivs %hex%.
 const unOpl = (s) => s.replace(/%([0-9a-fA-F]+)%/g, (_, h) => String.fromCodePoint(parseInt(h, 16)));
-function oplNames(text) {
-  const out = [];
-  for (const line of text.split('\n')) {
+/** Namnen i en OPL-fil, rad för rad (filen för hela Sverige är för stor att läsa på en gång). */
+async function* oplNames(path) {
+  const lines = createInterface({ input: createReadStream(path, 'utf8'), crlfDelay: Infinity });
+  for await (const line of lines) {
     const t = line.split(' ').find((f) => f.startsWith('T'));
     if (!t) continue;
     for (const kv of t.slice(1).split(',')) {
-      if (kv.startsWith('name=')) out.push(unOpl(kv.slice(5)));
+      if (kv.startsWith('name=')) yield unOpl(kv.slice(5));
     }
   }
-  return out;
 }
 
 const names = new Set();
 const file = process.argv[2];
 if (file && file.endsWith('.opl')) {
-  for (const n of oplNames(readFileSync(file, 'utf8'))) {
+  for await (const n of oplNames(file)) {
     const s = clean(n);
     if (usable(s)) names.add(s);
   }
