@@ -1,3 +1,4 @@
+import { coachBrand } from './coachOperators.mjs';
 import { isRouteName } from './lineNames.mjs';
 import type { Departure } from './types';
 import { parseStockholm } from './sweTime.mjs';
@@ -64,6 +65,9 @@ export function rowLineName(item: Pick<Departure, 'line' | 'transportMode'> & { 
   let name = lineName(item.line, badge);
   if (/^Ø\s/.test(name)) return 'Öresundståg';
   if (name.startsWith(`${badge} `)) name = name.slice(badge.length + 1).trim();
+  // Fjärrbussar heter bolaget, inte "Buss": "FlixBus 690", "Vy bus4you 400".
+  const brand = coachBrand(item.operator);
+  if (brand && (isRoute(name) || /^(expressbuss\s+)?buss$|^tåg$/i.test(name))) return brand;
   const vague = (item.transportMode === 'train' && /^tåg$/i.test(name)) || isRoute(name);
   if (!vague) return name;
   return operatorShort(item.operator) || (item.transportMode === 'bus' ? 'Buss' : 'Tåg');

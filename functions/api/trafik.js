@@ -10,6 +10,7 @@ import { locateOnRoute, vehiclePositions } from '../../lib/gtfsrt.mjs';
 import { FERRY_PREFIX, ferryBoard, ferryHarbors, searchFerryHarbors } from '../../lib/ferries.mjs';
 import { DIGITRAFFIC_PORT_CALLS, DIGITRAFFIC_VISITS, SEA_PREFIX, normalizeCalls, seaBoard, seaPortByLocode, searchSeaPorts } from '../../lib/seaFerries.mjs';
 import { stopsAfter } from '../../lib/transferMatch.mjs';
+import { searchCoachOperators } from '../../lib/coachOperators.mjs';
 import { pickSearchHits, rankSearchHits, stationBase } from '../../lib/searchHits.mjs';
 import { destinationCandidates, longFirstWalk, mapTrips, mergeStarts, minusMinutes, nameEnds, pickDestination, withStartWalk } from '../../lib/plan.mjs';
 import { stockholmClock, stockholmDay } from '../../lib/sweTime.mjs';
@@ -651,6 +652,8 @@ const GTFS_OPERATORS = [
   [/x-trafik/i, 'xt'],
   [/din tur/i, 'dintur'],
   [/gotland/i, 'gotland'],
+  // FlixBus är det enda fjärrbussbolaget med GPS i Trafiklabs realtidsdata.
+  [/flix\s*bus/i, 'flixbus'],
 ];
 function gtfsOperator(agency) {
   const name = String(agency?.name || '').trim();
@@ -1659,12 +1662,15 @@ async function fetchFerryHarbors(trafikverketKey, context) {
 async function withFerryHits(stops, q, keys, context) {
   // Utlandsfärjornas hamnar i Finland och på Åland (Digitraffic) behöver ingen nyckel.
   const sea = searchSeaPorts(q, 2);
+  // Fjärrbussbolagen ("Flixbus", "Bus4You"): deras största hållplatser först.
+  const coach = searchCoachOperators(q);
+  const first = coach.length ? [...coach, ...stops.filter((s) => !coach.some((c) => c.id === s.id))] : stops;
   try {
     const hits = searchFerryHarbors(await fetchFerryHarbors(keys.trafikverket, context), q, 2);
     const all = [...hits, ...sea];
-    return all.length ? [...stops, ...all] : stops;
+    return all.length ? [...first, ...all] : first;
   } catch {
-    return sea.length ? [...stops, ...sea] : stops;
+    return sea.length ? [...first, ...sea] : first;
   }
 }
 
