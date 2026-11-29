@@ -3,7 +3,7 @@ import type { Disruption } from '../lib/types';
 import Icon from './Icon';
 import { colors } from './styles';
 import { lineLabel, useLang, type Lang } from '../lib/i18n';
-import { textInLanguage } from '../lib/disruptionText.mjs';
+import { inSenderName, textInLanguage } from '../lib/disruptionText.mjs';
 
 type Props = {
   disruptions: Disruption[];
@@ -117,9 +117,9 @@ export default function DisruptionBox({ disruptions, inline = false }: Props) {
           <strong style={{ display: 'block', fontSize: 'var(--fs-2)', color: colors.delayedText }}>
             {formatLines(d.lines, lang)}
           </strong>
-          <p style={{ margin: '2px 0 0', fontSize: 'var(--fs-2)', lineHeight: 1.5, color: colors.textSoft }}>{textInLanguage(d.text, lang)}</p>
+          <p style={{ margin: '2px 0 0', fontSize: 'var(--fs-2)', lineHeight: 1.5, color: colors.textSoft }}>{inSenderName(textInLanguage(d.text, lang), d.from)}</p>
           {d.from ? (
-            // Texten är trafikbolagets egen ("vår trygghetscentral" är SL:s), så avsändaren står under.
+            // Texten är trafikbolagets egen; "vår trygghetscentral" har redan blivit "SL:s" ovan, och avsändaren står under.
             <p style={{ margin: '2px 0 0', fontSize: 'var(--fs-1)', color: colors.textSoft }}>
               {t(`Meddelande från ${d.from}`, `Message from ${d.from}`)}
             </p>
