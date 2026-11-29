@@ -4441,6 +4441,8 @@ async function route(context) {
     if (action === 'rain') return await handleRain(url, context);
     if (action === 'drive') return await handleDrive(request, env, context);
     if (action === 'ferryroad') return await handleFerryRoad(url, env, context);
+    // Utlandsfärjornas hamnar (Digitraffic) kräver ingen nyckel, så de fungerar även i förhandsversioner.
+    if (action === 'board' && String(url.searchParams.get('stopId') || '').startsWith(SEA_PREFIX)) return await handleSeaBoard(url, context);
   } catch {
     return jsonResponse({ error: 'Ett fel uppstod vid hämtning av flygdata.' }, 500);
   }
