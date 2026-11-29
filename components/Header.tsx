@@ -76,7 +76,7 @@ export default function Header({ onContactClick, onHome, onBoardLink, onAboutLin
           maxWidth: '100%',
         }}
       >
-        {/* Ordmärket: alltid i tid i gemener, Archivo 800, under strecket (över hela skärmen, se .site-header), sloganen under. */}
+        {/* Ordmärket: alltid i tid i gemener, orange prick över det fristående i, Archivo 800, under strecket (över hela skärmen, se .site-header), sloganen under. */}
         <span
           className="wordmark"
           style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}
@@ -90,8 +90,13 @@ export default function Header({ onContactClick, onHome, onBoardLink, onAboutLin
               lineHeight: 1,
               color: colors.text,
             }}
+            role="img"
+            aria-label="alltid i tid"
           >
-            alltid i tid
+            {/* Signaturen: pricken över "i" är signalorange, varumärkets varselfärg (se .wm-i i globals.css). */}
+            <span aria-hidden="true">
+              alltid <span className="wm-i">ı</span> tid
+            </span>
           </span>
           <span
             className="site-tagline"

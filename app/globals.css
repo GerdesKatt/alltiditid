@@ -491,6 +491,30 @@ html[data-vt='gone']::view-transition-old(*.dep):only-child {
   }
 }
 
+/* Signaturen: pricken över det fristående "i" i ordmärket är signalorange (--signal).
+   Orange är varumärkets varselfärg: samma färg som lyfter en avvikelse. Glyfen är ett punktlöst ı,
+   pricken ritas här med Archivo 800:s egna mått (0,163 × 0,127 em, 0,063 em in, 0,11 em ned vid radhöjd 1),
+   så den ligger exakt där den svarta pricken satt. Bara här, en gång per skärm. Appikonen använder #FF6B3D; fliken (16 px) behåller svart prick. */
+.wm-i {
+  position: relative;
+  display: inline-block;
+}
+.wm-i::after {
+  content: '';
+  position: absolute;
+  left: 0.0633em;
+  top: 0.11em;
+  width: 0.1633em;
+  height: 0.1267em;
+  background: var(--signal);
+}
+@media (forced-colors: active) {
+  .wm-i::after {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+}
+
 /* Strecket ritas över skärmen första gången sidan öppnas, sedan kommer ordmärket (idé 5).
    html[data-intro] sätts av INTRO_SCRIPT en gång per besök, aldrig med "minska rörelse". */
 html[data-intro] .site-header::before {

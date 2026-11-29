@@ -14,7 +14,7 @@ export const metadata: Metadata = {
       { url: '/favicon-v7.svg', type: 'image/svg+xml' },
     ],
     shortcut: '/favicon-v7.svg',
-    apple: '/apple-touch-icon-v6.png',
+    apple: '/apple-touch-icon-v7.png',
   },
   manifest: '/manifest.webmanifest',
   metadataBase: new URL('https://alltiditid.se'),

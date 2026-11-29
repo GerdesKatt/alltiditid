@@ -32,11 +32,12 @@ När designen ändras: uppdatera designboken, repots `.claude/skills/alltiditid-
 | Natt | `#111111` | Text, fyllda knappar, yta i mörkt (`#121211`) |
 | Rosé | `#F2C4BE` | Varumärket. Bara som yta, alltid med svart text (`--rose`) |
 | Sten | `#5F5F5A` | Dämpad text (mörkt `#9A9A94`) |
-| Signal | `#B5360E` | Bara avvikelser, alltid med ikon + text (mörkt `#FF6B3D`) |
+| Signal | `#B5360E` | Varselfärgen: avvikelser, alltid med ikon + text (mörkt `#FF6B3D`), plus signaturen (pricken över i) |
 | Rosé natt | `#2A2120` | Nästa-kortet i mörkt läge, med 2 px rosa kant |
 | Gå nu-rosé | `#E8A198` | Kortet när beskedet är Gå nu (mörkt `#43292A`) |
 
-- Rosa = varumärket (blek yta). Orange = något är fel (mättad text med ikon). Blanda aldrig ihop.
+- Rosa = varumärket (blek yta). Orange = varsel: vi lyfter fram när något går fel med tiden (mättad text med ikon). Blanda aldrig ihop.
+- **Signaturen (nov 2026):** orange har en enda fast plats utöver varsel: **pricken över det fristående "i"** i ordmärket, appikonen, slutskylten och annonsöverlägget. Favicon (16 px) behåller svart prick, orange blir grumligt i den storleken. Samma orange detalj som i annonserna, så att bild och app hör ihop. Det är den enda dekorativa orangen; lägg aldrig till fler orange detaljer, ytor eller knappar. Pricken är grafik (inte text), men har ändå 5,1:1 mot betong och 6,6:1 (`#FF6B3D`) mot natt. I appen: klassen `.wm-i` (punktlöst ı + pricken ritad med Archivo 800:s mått), i Windows kontrastläge blir pricken textfärg (`forced-color-adjust: none`). På rosé och i annonser används `#FF6B3D`.
 - Grå text på rosa klarar inte kontrast; använd svart eller `#4A4744`.
 - Mörkt läge: strecket överst, valt flikstreck och Nästa-kortets kant blir rosa.
 
@@ -55,9 +56,9 @@ En familj: **Archivo** (gratis, OFL), i appen via `@fontsource-variable/archivo`
 
 Bara vikterna 400, 700, 800. Inga andra storlekar. Tabulära siffror. Hållplatsnamn: `--fs-title` / `--fs-title-long` (över 16 tecken).
 
-**Ordmärket:** "alltid i tid" i Archivo 800, normal bredd, tracking −0,035 em, under ett tunt streck i full bredd. En rad i appen, staplat ("alltid / i tid") i annonser, ikon och slutskylt. Inga versaler.
+**Ordmärket:** "alltid i tid" i Archivo 800, normal bredd, tracking −0,035 em, under ett tunt streck i full bredd. Pricken över det fristående "i" är signalorange (signaturen, se 2). En rad i appen, staplat ("alltid / i tid") i annonser, ikon och slutskylt. Inga versaler.
 
-**App-ikon:** rosa ruta `#F2C4BE`, strecket 60 % upp och 1,8 % tjockt i natt, 10 % sidomarginal, 12 % mot nederkanten, namnet staplat nedtill. Favicon: bara strecket och ett "i" med punkt, på hela pixlar.
+**App-ikon:** rosa ruta `#F2C4BE`, strecket 60 % upp och 1,8 % tjockt i natt, 10 % sidomarginal, 12 % mot nederkanten, namnet staplat nedtill, pricken över "i" på rad två i ljusare signalorange `#FF6B3D` (filer `-v7`), som syns bättre mot rosé och på små ikoner. Favicon (`favicon-v7.svg`): bara strecket och ett "i" med svart punkt, på hela pixlar.
 
 ## 4. Strecket och layout
 
@@ -128,7 +129,7 @@ Fler ansikten är välkomna, gärna icke-vita. Blanda in dem i vanliga Reels; g�
 - **Bildstil:** skandinavisk minimalism, dämpad stadspalett, **exakt en liten signalorange detalj**, filmkorn, dokumentärt och handhållet, rusningstrafik och kaos runt ett lugnt, sympatiskt (aldrig självgott) ansikte. Inga loggor, ingen läsbar text, inga synliga telefonskärmar i fotot.
 - **Överlägget (mall `klara/v3/mall-overlagg-v3.png`, senaste exempel `klara/v4/`):** strecket, rubriken under strecket i Archivo 800 bred (112 %), betong `#ECECE8` på mörk toning; nedtill staplat ordmärke, slogan, "Realtid för hela Sverige" och ikonraden Lokalt / Regionalt / Flyg, alltiditid.se till höger.
 - **Telefonskärmar:** alltid **ljust läge**, senaste versionen av appen, statusfält fixat (5G, fulla staplar, fullt batteri). Skärmen är **statisk** i Nils POV-stillbild, inte spårad i rörelse. Skärmdumpar: `referens/skarm-*-rb.png`.
-- **Reel-struktur:** filmklipp (3,2–3,7 s var, 100 % hastighet) → telefonklipp ("Lägg den på hemskärmen.") → 0,8 s ljus övertoning → slutskylt `klara/reels/v3/slutskylt-rb-v3.png` (rosé, staplat ordmärke, slogan, Realtid för hela Sverige + ikoner, alltiditid.se). Cirka 30 s.
+- **Reel-struktur:** filmklipp (3,2–3,7 s var, 100 % hastighet) → telefonklipp ("Lägg den på hemskärmen.") → 0,8 s ljus övertoning → slutskylt `klara/reels/v3/slutskylt-rb-v3.png` (rosé, staplat ordmärke, slogan, Realtid för hela Sverige + ikoner, alltiditid.se). Cirka 30 s. Slutskylten och överläggets ordmärke ska ha samma orange prick över "i" (signaturen); de befintliga filerna är gjorda före signaturen och behöver en ny version.
 - **Senaste Reels:** R1 `klara/reels/v3/alltiditid-reel1-stockholm-v7.mp4`, R2 och R3 `klara/reels/v4/*-v7.mp4`.
 - **Instagram:** profilbild `instagram-v2/instagram-profil-rosa-1080.png`, flöde `instagram-v2/feed/` med bildtexter.
 
@@ -164,7 +165,7 @@ Keep the person identical to the attached reference image: same face, hair and c
 ## 12. Snabbkoll innan du levererar
 
 - [ ] Gemener "alltid i tid", slogan "För oss som inte kommer sent."
-- [ ] Bara betong, natt, rosé, sten, signal. Orange bara för fel (UI) eller en detalj (foto).
+- [ ] Bara betong, natt, rosé, sten, signal. Orange bara för varsel (UI), signaturpricken över i, eller en detalj (foto).
 - [ ] Archivo, vikterna 400/700/800, typskalan.
 - [ ] Text under ett streck, hörn 0, inga skuggor.
 - [ ] Du-tilltal, kort, antyder lösningen, inget om gratis/konto.
