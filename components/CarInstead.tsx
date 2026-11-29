@@ -58,7 +58,7 @@ export default function CarInstead({ stopId, from, destination }: { stopId: stri
       <strong>{t('Med bil i stället:', 'By car instead:')}</strong>{' '}
       {total !== null
         ? drive && drive.delayMin
-          ? t(`ca ${durationText(total)} till ${ends.to.name}, med kön nu (+${drive.delayMin}).`, `about ${durationText(total, lang)} to ${ends.to.name}, with traffic now (+${drive.delayMin}).`)
+          ? t(`ca ${durationText(total)} till ${ends.to.name}, med trafiken nu (+${drive.delayMin} min).`, `about ${durationText(total, lang)} to ${ends.to.name}, with traffic now (+${drive.delayMin} min).`)
           : t(`ca ${durationText(total)} till ${ends.to.name}.`, `about ${durationText(total, lang)} to ${ends.to.name}.`)
         : t(`till ${ends.to.name}.`, `to ${ends.to.name}.`)}{' '}
       <a

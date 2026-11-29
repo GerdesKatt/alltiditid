@@ -211,7 +211,7 @@ export function CarDetails({
     <div style={{ marginTop: '6px', fontSize: 'var(--fs-2)' }}>
       {!car.watching ? (
         <p style={{ margin: 0, color: colors.textDim }}>
-          {t('Med bil. Körtiden med kön räknas de sista fyra timmarna före tåget.', 'By car. Driving time with traffic is worked out in the last four hours before the train.')}
+          {t('Med bil. Körtiden med trafik räknas de sista fyra timmarna före tåget.', 'By car. Driving time with traffic is worked out in the last four hours before the train.')}
         </p>
       ) : !d ? (
         <p style={{ margin: 0, color: colors.textDim }}>{t('Räknar körtiden…', 'Working out the driving time…')}</p>
@@ -221,7 +221,7 @@ export function CarDetails({
             {d.delayMin === null
               ? t(`Körtid ca ${d.minutes} min, utan trafik, plus ${PICKUP_MARGIN.station} min att parkera och ${margin} min på ${station}.`, `About ${d.minutes} min by car, without traffic, plus ${PICKUP_MARGIN.station} min to park and ${margin} min at ${station}.`)
               : d.delayMin > 0
-              ? t(`Körtid ca ${total} min med kön nu (+${d.delayMin}), plus ${PICKUP_MARGIN.station} min att parkera och ${margin} min på ${station}.`, `About ${total} min by car with traffic now (+${d.delayMin}), plus ${PICKUP_MARGIN.station} min to park and ${margin} min at ${station}.`)
+              ? t(`Körtid ca ${total} min med trafiken nu (+${d.delayMin} min), plus ${PICKUP_MARGIN.station} min att parkera och ${margin} min på ${station}.`, `About ${total} min by car with traffic now (+${d.delayMin} min), plus ${PICKUP_MARGIN.station} min to park and ${margin} min at ${station}.`)
               : t(`Körtid ca ${d.minutes} min, ingen kö just nu, plus ${PICKUP_MARGIN.station} min att parkera och ${margin} min på ${station}.`, `About ${d.minutes} min by car, no queues right now, plus ${PICKUP_MARGIN.station} min to park and ${margin} min at ${station}.`)}
           </p>
           {d.events.length ? (
