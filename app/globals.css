@@ -607,6 +607,14 @@ h3,
 }
 
 /* Platshållartext med minst 4,5:1 kontrast mot fälten (WCAG 1.4.3). */
+/* Knappar och fält ärver sidans typsnitt, annars faller de tillbaka på systemets (ChatGPT-panelerna, fynd 6). */
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
 input::placeholder {
   color: var(--c-text-dim);
   opacity: 1;
@@ -1347,7 +1355,18 @@ html[data-skylt] .app-shell {
   --c-text: var(--c-text-dim);
 }
 
+/* Hållplatsraden på Hem: knappen är bara namnet, men hela raden går att trycka på. */
+.stop-row {
+  position: relative;
+}
+.stop-row-open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
 /* Markerat förslag när man går med piltangenterna i ett sökfält. */
+button[role='option'][aria-selected='true'],
 [role='option'][aria-selected='true'] > button,
 [role='option'][aria-selected='true']:not(:has(> button)) {
   background: var(--c-surface-raised) !important;

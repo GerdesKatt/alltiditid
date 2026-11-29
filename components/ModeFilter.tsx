@@ -48,6 +48,8 @@ export default function ModeFilter({
             style={{
               flexShrink: 0,
               minHeight: '44px',
+              // Minst 44 px även på bredden: "Tåg" och "Båt" var 25 px (ChatGPT-panelerna, fynd 9).
+              minWidth: '44px',
               padding: many ? '0' : '0 2px',
               border: 'none',
               borderBottom: `2px solid ${active ? colors.text : 'transparent'}`,

@@ -11,6 +11,9 @@ type Props = {
   onHome?: () => void;
   /** "/" på sidor utan tavla, så att länkarna går till startsidan. */
   linkBase?: string;
+  /** Inne i appen: byt vy och flytta fokus i stället för en ankarlänk som inte finns i vyn. */
+  onBoardLink?: () => void;
+  onAboutLink?: () => void;
 };
 
 // Minst 44 px höga tryckytor (var 15 px).
@@ -23,7 +26,7 @@ const navLink = {
   padding: '0 4px',
 } as const;
 
-export default function Header({ onContactClick, onHome, linkBase = '' }: Props) {
+export default function Header({ onContactClick, onHome, onBoardLink, onAboutLink, linkBase = '' }: Props) {
   const { lang, t, setLang } = useLang();
   // På mobilen glider sidhuvudet undan när man scrollar nedåt och kommer tillbaka uppåt,
   // så att de fasta fälten tar mindre av skärmen (UX-revisionen, fynd 11). Se .site-header i globals.css.
@@ -107,10 +110,27 @@ export default function Header({ onContactClick, onHome, linkBase = '' }: Props)
 
       <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px 16px', marginLeft: 'auto' }}>
         <nav className="site-nav" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 16px', fontSize: 'var(--fs-2)', fontWeight: 700 }}>
-          <a href={`${linkBase}#avgangstavla`} className="site-nav-board" style={navLink}>
+          <a
+            href={`${linkBase}#avgangstavla`}
+            className="site-nav-board"
+            style={navLink}
+            onClick={(e) => {
+              if (!onBoardLink) return;
+              e.preventDefault();
+              onBoardLink();
+            }}
+          >
             {t('Tidtabell', 'Timetable')}
           </a>
-          <a href={`${linkBase}#om-tjansten`} style={navLink}>
+          <a
+            href={`${linkBase}#om-tjansten`}
+            style={navLink}
+            onClick={(e) => {
+              if (!onAboutLink) return;
+              e.preventDefault();
+              onAboutLink();
+            }}
+          >
             {t('Om tjänsten', 'About')}
           </a>
           <a

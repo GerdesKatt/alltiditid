@@ -1,6 +1,7 @@
 'use client';
 import React, { useEffect, useMemo, useState } from 'react';
 import { colors, textInput } from './styles';
+import Icon from './Icon';
 import { useLang } from '../lib/i18n';
 import { AIRPORTS, foldSearch } from '../lib/flights.mjs';
 import { queueNowFor, typicalQueueFor } from '../lib/gateTime.mjs';
@@ -205,6 +206,8 @@ export default function TicketPicker({ goal, onAnchor, near = null }: Props) {
       const from = train.stops[board];
       const to = train.stops[alight];
       if (!from?.departure || !to) return null;
+      // Inställt där du kliver på eller av: ingen biljett att planera efter (se cancelledNote).
+      if (from.cancelled || to.cancelled) return null;
       if (far && onboard === null) return null;
       const on = far && onboard === true;
       const margin = on ? 0 : trainMargin(from.name);
@@ -233,6 +236,7 @@ export default function TicketPicker({ goal, onAnchor, near = null }: Props) {
       };
     }
     if (flight) {
+      if (flight.status === 'cancelled') return null;
       const fm = flightMargin(flight, airport, { queue, bags });
       if (!fm) return null;
       return {
@@ -304,6 +308,21 @@ export default function TicketPicker({ goal, onAnchor, near = null }: Props) {
 
   const time = (p?: { scheduled: string; estimated?: string }) => (p ? p.scheduled : '');
 
+  // Ett inställt tåg eller flyg får aldrig bli en resplan (granskningen 29 nov: SJ 439 var inställt
+  // på alla stopp, och appen sade ändå "Gå 14:20"). Säg det i klartext och räkna ingenting.
+  const boardCancelled = Boolean(train?.stops[board]?.cancelled);
+  const alightCancelled = Boolean(train?.stops[alight]?.cancelled);
+  const allCancelled = Boolean(train && train.stops.length > 0 && train.stops.every((s) => s.cancelled));
+  const cancelledNote = train && (boardCancelled || alightCancelled)
+    ? allCancelled
+      ? t(`Tåg ${train.number} är inställt hela vägen.`, `Train ${train.number} is cancelled all the way.`)
+      : boardCancelled
+      ? t(`Tåg ${train.number} är inställt från ${train.stops[board].name}.`, `Train ${train.number} is cancelled from ${train.stops[board].name}.`)
+      : t(`Tåg ${train.number} är inställt till ${train.stops[alight].name}.`, `Train ${train.number} is cancelled to ${train.stops[alight].name}.`)
+    : flight?.status === 'cancelled'
+    ? t(`${flight.flightId} är inställt.`, `${flight.flightId} is cancelled.`)
+    : '';
+
   return (
     <div style={{ marginTop: '10px' }}>
       <label style={fieldLabel}>
@@ -355,6 +374,18 @@ export default function TicketPicker({ goal, onAnchor, near = null }: Props) {
       <div aria-live="polite">
         {loading ? <p style={note}>{t('Letar upp avgången…', 'Looking up the departure…')}</p> : null}
         {error ? <p style={{ ...note, color: colors.textSoft }}>{error}</p> : null}
+        {cancelledNote ? (
+          <p role="alert" style={{ margin: '10px 0 0', fontSize: 'var(--fs-3)', fontWeight: 700, color: colors.amber }}>
+            <Icon name="alert" size={16} /> {cancelledNote}{' '}
+            <span style={{ display: 'block', marginTop: '2px', fontSize: 'var(--fs-2)', fontWeight: 400, color: colors.text }}>
+              {flight
+                ? t('Flygbolaget bokar om dig. Kolla deras app eller sms.', 'The airline rebooks you. Check their app or text message.')
+                : allCancelled || !boardCancelled
+                ? t('Vi räknar ingen resa till ett inställt tåg. Kolla med tågbolaget vilken avgång du får ta i stället, och skriv det numret här.', 'We do not plan a trip to a cancelled train. Check with the train company which departure to take instead, and type that number here.')
+                : t('Kliver du på längre fram? Välj stationen nedan. Annars kolla med tågbolaget vilken avgång du får ta i stället.', 'Boarding further along? Choose the station below. Otherwise check with the train company which departure to take instead.')}
+            </span>
+          </p>
+        ) : null}
 
         {train && departing.length > 0 ? (
           <div style={box}>
@@ -382,7 +413,7 @@ export default function TicketPicker({ goal, onAnchor, near = null }: Props) {
                   {departing.map(({ s, i }) => (
                     <option key={i} value={i}>
                       {time(s.departure)} {s.name}
-                      {s.track ? ` · ${t('Spår', 'Track')} ${s.track}` : ''}
+                      {s.cancelled ? ` · ${t('Inställd', 'Cancelled')}` : s.track ? ` · ${t('Spår', 'Track')} ${s.track}` : ''}
                     </option>
                   ))}
                 </select>
@@ -401,13 +432,14 @@ export default function TicketPicker({ goal, onAnchor, near = null }: Props) {
                     i > board ? (
                       <option key={i} value={i}>
                         {time(s.arrival || s.departure)} {s.name}
+                        {s.cancelled ? ` · ${t('Inställd', 'Cancelled')}` : ''}
                       </option>
                     ) : null
                   )}
                 </select>
               </label>
             </div>
-            {far && away?.meters ? (
+            {far && away?.meters && !cancelledNote ? (
               // Påstigningen ligger långt bort: sitter man redan på tåget, eller ska man dit?
               <div style={{ marginTop: '10px' }}>
                 <p style={{ margin: 0, fontSize: 'var(--fs-2)', lineHeight: 1.45 }}>

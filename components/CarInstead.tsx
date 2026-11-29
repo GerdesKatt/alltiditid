@@ -14,7 +14,7 @@ type Point = { lat: number; lon: number };
  * nu där Trafikverket mäter den, och en länk till vägbeskrivningen. Inget anrop förrän tåget
  * faktiskt är inställt.
  */
-export default function CarInstead({ stopId, from, destination }: { stopId: string; from?: Point | null; destination: string }) {
+export default function CarInstead({ stopId, from, fromName, destination }: { stopId: string; from?: Point | null; fromName?: string; destination: string }) {
   const { lang, t } = useLang();
   const [ends, setEnds] = useState<{ from: Point; to: Point & { name: string } } | null>(null);
   const [drive, setDrive] = useState<{ minutes: number; delayMin: number | null } | null>(null);
@@ -24,14 +24,15 @@ export default function CarInstead({ stopId, from, destination }: { stopId: stri
     loadStopIndex().then((index) => {
       if (!alive || !index) return;
       const page = stopPageFor(index, stopId);
-      const start = from || (page ? { lat: page.lat, lon: page.lon } : null);
+      const named = !from && !page && fromName ? stationByName(index.list, fromName) : null;
+      const start = from || (page ? { lat: page.lat, lon: page.lon } : null) || (named ? { lat: named.lat, lon: named.lon } : null);
       const to = stationByName(index.list, destination);
       if (start && to && Math.abs(start.lat - to.lat) + Math.abs(start.lon - to.lon) > 0.01) setEnds({ from: start, to });
     });
     return () => {
       alive = false;
     };
-  }, [stopId, from?.lat, from?.lon, destination]);
+  }, [stopId, from?.lat, from?.lon, fromName, destination]);
 
   useEffect(() => {
     if (!ends) return;
