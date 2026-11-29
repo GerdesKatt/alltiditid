@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { colors } from './styles';
 import { useLang } from '../lib/i18n';
 import { track } from '../lib/track';
@@ -17,6 +17,8 @@ type Point = { lat: number; lon: number };
 export type CarDrive = { minutes: number; delayMin: number | null; events: RoadEvent[]; checkedAt: string | null };
 
 const DRIVE_REFRESH_MS = 3 * 60_000;
+/** Sant mellan valet "Bil eller skjuts" och att svaret visas, så att fokus kan följa med. */
+let justChose = false;
 
 function locate(): Promise<Point | null> {
   return new Promise((resolve) => {
@@ -108,12 +110,13 @@ export function AccessQuestion({ planned, onUpdate }: { planned: PlannedTrip; on
       return;
     }
     onUpdate(withAccess(planned, null, { kind: 'car', from: pos, to: { lat: to.lat, lon: to.lon } }));
+    justChose = true;
     track('funktion', 0, 'resa_dit_bil');
   }
 
   return (
-    <section aria-label={t('Till stationen', 'To the station')} style={{ margin: '14px 0 0', paddingTop: '12px', borderTop: `1px solid ${colors.border}` }}>
-      <p style={{ margin: 0, fontSize: 'var(--fs-3)', fontWeight: 700 }}>
+    <section role="group" aria-labelledby="till-stationen-fraga" style={{ margin: '14px 0 0', paddingTop: '12px', borderTop: `1px solid ${colors.border}` }}>
+      <p id="till-stationen-fraga" style={{ margin: 0, fontSize: 'var(--fs-3)', fontWeight: 700 }}>
         {t(`Hur tar du dig till ${anchor.from}?`, `How are you getting to ${anchor.from}?`)}
       </p>
       <div style={{ display: 'flex', gap: '8px', marginTop: '8px' }}>
@@ -205,6 +208,14 @@ export function CarDetails({
   onChange: () => void;
 }) {
   const { lang, t } = useLang();
+  // Efter valet "Bil eller skjuts" byts frågan mot svaret: fokus följer med hit i stället för att
+  // hamna överst på sidan.
+  const changeRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!justChose) return;
+    justChose = false;
+    changeRef.current?.focus({ preventScroll: true });
+  }, []);
   const d = car.drive;
   const total = d ? d.minutes + (d.delayMin || 0) : 0;
   return (
@@ -251,7 +262,7 @@ export function CarDetails({
           {t(`Tidigare än nyss, var ${clock(car.earlier)}.`, `Earlier than before, was ${clock(car.earlier)}.`)}
         </p>
       ) : null}
-      <button type="button" onClick={onChange} style={{ minHeight: '44px', padding: 0, border: 'none', background: 'none', color: colors.text, fontWeight: 700, textDecoration: 'underline', cursor: 'pointer' }}>
+      <button type="button" ref={changeRef} onClick={onChange} style={{ minHeight: '44px', padding: 0, border: 'none', background: 'none', color: colors.text, fontWeight: 700, textDecoration: 'underline', cursor: 'pointer' }}>
         {t('Ändra hur du tar dig dit', 'Change how you get there')}
       </button>
     </div>

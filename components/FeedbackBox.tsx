@@ -65,7 +65,7 @@ export default function FeedbackBox({ tab }: { tab: 'trafik' | 'resa' | 'flyg' }
     >
       {state === 'sent' ? (
         <p role="status" style={{ margin: 0, fontSize: '0.9375rem', color: colors.text }}>
-          {t('Tack! Vi läser allt som kommer in.', 'Thanks! We read everything that comes in.')}{' '}
+          {t('Tack. Vi läser allt som kommer in.', 'Thanks. We read everything that comes in.')}{' '}
           <button
             type="button"
             onClick={open}
@@ -76,7 +76,7 @@ export default function FeedbackBox({ tab }: { tab: 'trafik' | 'resa' | 'flyg' }
         </p>
       ) : state === 'closed' ? (
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
-          <span style={{ fontSize: '0.8125rem', color: colors.textDim }}>
+          <span style={{ fontSize: 'var(--fs-2)', color: colors.textDim }}>
             {t('Saknar du något, eller är något fel?', 'Missing something, or is something wrong?')}
           </span>
           <button
@@ -87,7 +87,7 @@ export default function FeedbackBox({ tab }: { tab: 'trafik' | 'resa' | 'flyg' }
               ...button,
               minHeight: '36px',
               padding: '0 12px',
-              fontSize: '0.8125rem',
+              fontSize: 'var(--fs-2)',
               flexShrink: 0,
               border: `1px solid ${colors.borderStrong}`,
               backgroundColor: colors.surface,
@@ -123,7 +123,7 @@ export default function FeedbackBox({ tab }: { tab: 'trafik' | 'resa' | 'flyg' }
               resize: 'vertical',
             }}
           />
-          <p style={{ margin: '4px 0 10px', fontSize: '0.8125rem', color: colors.textDim }}>
+          <p style={{ margin: '4px 0 10px', fontSize: 'var(--fs-2)', color: colors.textDim }}>
             {t(
               'Skickas anonymt. Skriv inte namn eller kontaktuppgifter. Vill du ha svar, mejla kontakt@alltiditid.se.',
               'Sent anonymously. Do not include names or contact details. For a reply, email kontakt@alltiditid.se.'

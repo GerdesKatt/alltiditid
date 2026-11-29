@@ -17,7 +17,7 @@ function PopularStops() {
     <section style={{ margin: '18px 0' }}>
       <StopLinks title="Populära hållplatser" titleEn="Popular stops" links={links} />
       <p style={{ margin: '12px 0 0', fontSize: '0.875rem' }}>
-        <a href="/hallplatser" style={{ color: colors.text, fontWeight: 600 }}>
+        <a href="/hallplatser" style={{ color: colors.text, fontWeight: 700 }}>
           <Tr sv="Alla hållplatser" en="All stops" />
         </a>
       </p>

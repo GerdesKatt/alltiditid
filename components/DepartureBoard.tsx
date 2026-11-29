@@ -147,7 +147,7 @@ const menuItem = {
 } as const;
 
 const chipOff = {
-  minHeight: '32px',
+  minHeight: '44px',
   marginLeft: '4px',
   padding: '0 10px',
   borderRadius: 'var(--radius-control)',
@@ -657,7 +657,7 @@ export default function DepartureBoard({
               type="button"
               onClick={() => onDirectionChange('departures')}
               style={{
-                minHeight: '40px',
+                minHeight: '44px',
                 padding: '0 12px',
                 border: `1px solid ${colors.text}`,
                 background: 'transparent',
@@ -720,7 +720,7 @@ export default function DepartureBoard({
           <strong style={{ display: 'block', fontSize: 'var(--fs-3)' }}>{errorMsg}</strong>
           <span style={{ display: 'block', marginTop: '4px' }}>
             {t(
-              'Det är oftast tillfälligt, särskilt under jord. Vi försöker igen automatiskt var 30:e sekund.',
+              'Det är oftast tillfälligt, särskilt under jord. Vi försöker igen automatiskt.',
               'It is usually temporary, especially underground. We retry automatically every 30 seconds.'
             )}
           </span>

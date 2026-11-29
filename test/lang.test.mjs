@@ -26,7 +26,7 @@ test('linjer och trafikslag på engelska', () => {
 });
 
 test('tågets position och flygstatus översätts', () => {
-  assert.equal(trainPosition('Har lämnat Norrköping C · 4 min sen', 'en'), 'Has left Norrköping C · 4 min late');
+  assert.equal(trainPosition('Har lämnat Norrköping C · +4 min', 'en'), 'Has left Norrköping C · 4 min late');
   assert.equal(trainPosition('Har inte avgått från Malmö C än', 'en'), 'Has not left Malmö C yet');
   assert.equal(flightStatus('Beräknad 11:40', 'en'), 'Estimated 11:40');
   assert.equal(flightStatus('Något helt annat', 'en'), 'Något helt annat');

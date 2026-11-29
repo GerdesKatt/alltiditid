@@ -192,6 +192,13 @@ export default function TrainSheet({
       ? connections.find((c) => c.line === saved.line && c.scheduledTime === saved.scheduledTime) || null
       : null;
 
+  // Fokus går tillbaka till knappen som öppnade bladet när det stängs.
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    return () => {
+      if (before && document.contains(before)) before.focus?.({ preventScroll: true });
+    };
+  }, []);
   useEffect(() => {
     sheetRef.current?.focus({ preventScroll: true });
   }, [number]);
@@ -273,7 +280,7 @@ export default function TrainSheet({
                   onClick={() => setByteStation(null)}
                   style={{
                     flexShrink: 0,
-                    minHeight: '40px',
+                    minHeight: '44px',
                     padding: '0 12px',
                     borderRadius: 'var(--radius-control)',
                     border: `1px solid ${colors.borderStrong}`,
@@ -536,7 +543,7 @@ export default function TrainSheet({
                   setSaved(null);
                   storeByte(null);
                 }}
-                style={{ marginTop: '6px', minHeight: '36px', padding: 0, border: 'none', background: 'none', color: colors.textDim, fontSize: 'var(--fs-2)', fontWeight: 700, cursor: 'pointer', textDecoration: 'underline' }}
+                style={{ marginTop: '6px', minHeight: '44px', padding: 0, border: 'none', background: 'none', color: colors.textDim, fontSize: 'var(--fs-2)', fontWeight: 700, cursor: 'pointer', textDecoration: 'underline' }}
               >
                 {t('Ta bort bytet', 'Remove the connection')}
               </button>
@@ -593,7 +600,7 @@ export default function TrainSheet({
                       display: 'flex',
                       alignItems: 'center',
                       gap: '6px',
-                      minHeight: '32px',
+                      minHeight: '44px',
                       padding: 0,
                       border: 'none',
                       background: 'none',

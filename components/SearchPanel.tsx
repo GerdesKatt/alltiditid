@@ -1,3 +1,4 @@
+import Icon from './Icon';
 import React, { useEffect, useState } from 'react';
 import { REGIONS } from '../lib/regions';
 import NearbyStops from './NearbyStops';
@@ -212,7 +213,7 @@ export default function SearchPanel({
                 cursor: 'pointer',
               }}
             >
-              <span aria-hidden="true">✈</span>
+              <Icon name="plane" />
               {t(`Flyg från ${airportHit.name}`, `Flights from ${airportHit.name}`)}
             </button>
           ) : null}
@@ -377,7 +378,7 @@ export default function SearchPanel({
           <li style={{ borderBottom: `1px solid ${colors.border}` }}>
             <button type="button" onClick={onOpenFlights} style={quickRow(false)}>
               <span>
-                <span aria-hidden="true">✈ </span>
+                <Icon name="plane" />{' '}
                 {t('Flyg', 'Flights')}
               </span>
               <span aria-hidden="true" style={{ color: colors.textDim }}>→</span>

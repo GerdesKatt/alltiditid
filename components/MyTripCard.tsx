@@ -151,6 +151,64 @@ export default function MyTripCard({
 
   // Repliken under strecket: med gångtid beskedet, utan gångtid lugnet eller kaffet (idé 10).
   const minutesLeft = headAt !== null ? Math.floor((headAt - liveNow) / 60000) : null;
+
+  // Det synliga beskedet under siffran, med ord, för skärmläsare.
+  const srTrack = shown?.track ? trackLabel(trackText(shown.track, shown.transportMode), lang) : '';
+  const srVerdict = verdict
+    ? verdict.kind === 'go'
+      ? t('Gå nu', 'Go now')
+      : verdict.kind === 'missed'
+      ? t('Hinner inte', "Won't make it")
+      : t(`Gå om ${verdict.leaveIn} min`, `Leave in ${verdict.leaveIn} min`)
+    : '';
+  const srStatus = !shown
+    ? ''
+    : [
+        headCancelled
+          ? ''
+          : headDelayed || headLate
+          ? `${t('Försenad', 'Delayed')}${shown.delayMinutes ? ` ${shown.delayMinutes} min` : ''}, ${t('ny tid', 'new time')} ${clockFor(shown)}`
+          : headSchedule
+          ? `${t('Enligt tidtabell', 'Scheduled')} ${clockFor(shown)}`
+          : `${t(planB ? 'Går' : 'I tid', planB ? 'Departs' : 'On time')} ${clockFor(shown)}`,
+        srTrack,
+        srVerdict,
+      ]
+        .filter(Boolean)
+        .join('. ') + '.';
+  // Tröskeln som sägs av sig själv. Samma nyckel sägs inte två gånger.
+  const threshold = !shown
+    ? ''
+    : headCancelled
+    ? 'cancelled'
+    : headDelayed
+    ? `delayed-${shown.delayMinutes || 0}`
+    : verdict?.kind === 'go'
+    ? 'go'
+    : minutesLeft !== null && minutesLeft <= 5 && minutesLeft >= 0
+    ? 'five'
+    : minutesLeft !== null && minutesLeft <= 10 && minutesLeft >= 0
+    ? 'ten'
+    : '';
+  const [announce, setAnnounce] = useState('');
+  const lastThreshold = useRef<string | null>(null);
+  useEffect(() => {
+    const before = lastThreshold.current;
+    lastThreshold.current = threshold;
+    // Första gången står beskedet redan i kortet: inget avbrott.
+    if (before === null || before === threshold || !threshold) return;
+    const who = `${lineLabel(name || badge, lang)} ${t('mot', 'to')} ${trip.destination}`;
+    setAnnounce(
+      threshold === 'cancelled'
+        ? `${who}: ${t('inställd', 'cancelled')}.`
+        : threshold.startsWith('delayed')
+        ? `${who}: ${srStatus}`
+        : threshold === 'go'
+        ? `${t('Gå nu', 'Go now')}. ${who}${srTrack ? `, ${srTrack}` : ''}.`
+        : `${who}: ${threshold === 'five' ? 5 : 10} min.`
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [threshold]);
   const after = planB ? null : rest[0];
   const nextIn = after && after.status !== 'cancelled' ? parseLocal(after.expectedAt) : null;
   const nextMin = nextIn !== null ? Math.max(1, Math.floor((nextIn - liveNow) / 60000)) : null;
@@ -390,8 +448,11 @@ export default function MyTripCard({
         </p>
       ) : null}
 
-      <p className="sr-only" aria-live={auto ? undefined : 'polite'}>
-        {next.length ? `${t('Nästa', 'Next')}: ${spokenTimes}` : ''}
+      {/* Skärmläsaren får hela beskedet som vanlig text: tid, läge, spår och Gå nu (granskningen 29 nov, punkt 11). */}
+      <p className="sr-only">{next.length ? `${t('Nästa', 'Next')}: ${spokenTimes}. ${srStatus}` : ''}</p>
+      {/* Bara trösklarna sägs av sig själva: 10 min, 5 min, Gå nu, försenad, inställd. Inte varje minut. */}
+      <p className="sr-only" role="status" aria-live="polite">
+        {auto ? '' : announce}
       </p>
 
       {!head ? (
@@ -428,7 +489,6 @@ export default function MyTripCard({
               letterSpacing: '-0.015em',
               // Siffran är alltid svart (ljust) eller ljus (mörkt): signalfärg bara i raden under strecket.
               color: headSchedule ? colors.textDim : colors.text,
-              textDecoration: headCancelled ? 'line-through' : 'none',
               overflowWrap: 'anywhere',
             }}
           >
@@ -447,7 +507,7 @@ export default function MyTripCard({
                   {t('under', 'under')}{' '}
                 </span>
               ) : null}
-              <span aria-hidden="true" key={headBig} className="tick-in" style={headBig.length > 6 || headUnder ? { fontSize: '0.8em' } : undefined}>
+              <span aria-hidden="true" key={headBig} className="tick-in" style={{ fontSize: headBig.length > 6 || headUnder ? '0.8em' : undefined, textDecoration: headCancelled ? 'line-through' : undefined }}>
                 {headBig}
               </span>
             </button>
@@ -456,7 +516,7 @@ export default function MyTripCard({
               // lika lågt med gångtid som utan, och tavlan får plats högre upp (N1).
               <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', alignSelf: 'flex-end', gap: '6px', flexShrink: 1, minWidth: 0, marginLeft: 'auto' }}>
                 {inlineSave ? (
-                  <button type="button" onClick={auto ? onSave : onRemove} className="save-inline" style={{ ...textButton, minHeight: verdict ? '28px' : textButton.minHeight, marginBottom: verdict ? 0 : '-10px', fontFamily: 'var(--font-text)', fontStretch: '100%', letterSpacing: 0, lineHeight: 1.2, fontVariantNumeric: 'normal', maxWidth: '10rem', textAlign: 'right' }}>
+                  <button type="button" onClick={auto ? onSave : onRemove} className="save-inline tap-44" style={{ ...textButton, minHeight: verdict ? '28px' : textButton.minHeight, marginBottom: verdict ? 0 : '-10px', fontFamily: 'var(--font-text)', fontStretch: '100%', letterSpacing: 0, lineHeight: 1.2, fontVariantNumeric: 'normal', maxWidth: '10rem', textAlign: 'right' }}>
                     {auto ? t('Spara som min resa', 'Save as my trip') : t('Ta bort', 'Remove')}
                     {auto ? null : <span className="sr-only"> {t('min resa', 'my trip')}</span>}
                   </button>
@@ -579,6 +639,13 @@ export default function MyTripCard({
           <strong>{t('Ta istället:', 'Take instead:')}</strong>{' '}
           {lineLabel(alternative.line, lang)} {t('mot', 'to')} {alternative.destination} ·{' '}
           {alternative.newTime || alternative.estimatedTime || alternative.scheduledTime}
+        </p>
+      ) : null}
+
+      {next[0]?.status === 'cancelled' && !alternative ? (
+        // Inget att ta i stället på tavlan: säg det, så att kortet inte slutar mitt i (granskningen 29 nov, punkt 2).
+        <p style={{ margin: '10px 0 0', fontSize: 'var(--fs-2)' }}>
+          {t(`Ingen annan avgång mot ${trip.destination} på tavlan just nu.`, `No other departure to ${trip.destination} on the board right now.`)}
         </p>
       ) : null}
 
@@ -728,9 +795,14 @@ function BigView(props: {
     document.addEventListener('keydown', onKey);
     const overflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    // Resten av sidan går inte att nå med Tab eller skärmläsare medan storläget är öppet.
+    const self = closeRef.current?.closest('.big-view');
+    const others = Array.from(document.body.children).filter((el) => el !== self && !el.hasAttribute('inert') && el.tagName !== 'SCRIPT');
+    others.forEach((el) => el.setAttribute('inert', ''));
     return () => {
       document.removeEventListener('keydown', onKey);
       document.body.style.overflow = overflow;
+      others.forEach((el) => el.removeAttribute('inert'));
       before?.focus?.();
     };
   }, [onClose]);

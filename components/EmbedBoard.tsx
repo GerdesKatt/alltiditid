@@ -102,7 +102,7 @@ export default function EmbedBoard() {
                 >
                   {lineLabel(lineBadge(d.line), lang)}
                 </span>
-                <span style={{ flex: 1, minWidth: 0, fontSize: 'var(--fs-3)', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textDecoration: cancelled ? 'line-through' : undefined }}>
+                <span style={{ flex: 1, minWidth: 0, fontSize: 'var(--fs-3)', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textDecoration: cancelled ? 'line-through' : undefined }}>
                   {d.destination}
                 </span>
                 <span style={{ fontFamily: fonts.display, fontWeight: 800, fontSize: 'var(--fs-3)', fontVariantNumeric: 'tabular-nums', color: cancelled ? colors.textDim : d.status === 'delayed' ? colors.amber : colors.text }}>

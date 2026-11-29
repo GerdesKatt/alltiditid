@@ -36,7 +36,7 @@ export default function AllStopsPage() {
             sv={
               <>
                 {STOP_PAGES.length} av de mest trafikerade hållplatserna i Sverige. Hittar du inte din? Sök på{' '}
-                <a href="/" style={{ color: colors.text, fontWeight: 600 }}>
+                <a href="/" style={{ color: colors.text, fontWeight: 700 }}>
                   startsidan
                 </a>
                 , där finns alla.
@@ -45,7 +45,7 @@ export default function AllStopsPage() {
             en={
               <>
                 {STOP_PAGES.length} of the busiest stops in Sweden. Can&apos;t find yours? Search on the{' '}
-                <a href="/" style={{ color: colors.text, fontWeight: 600 }}>
+                <a href="/" style={{ color: colors.text, fontWeight: 700 }}>
                   home page
                 </a>
                 , where all of them are.

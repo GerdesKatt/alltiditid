@@ -72,7 +72,7 @@ export default async function CityPageRoute({ params }: Params) {
             sv={
               <>
                 Välj hållplats för att se nästa avgång, förseningar och spår i realtid. Hittar du inte din? Sök på{' '}
-                <a href="/" style={{ color: colors.text, fontWeight: 600 }}>
+                <a href="/" style={{ color: colors.text, fontWeight: 700 }}>
                   startsidan
                 </a>
                 .
@@ -82,7 +82,7 @@ export default async function CityPageRoute({ params }: Params) {
               <>
                 Pick a stop to see the next departure, delays and tracks in real time. Can&apos;t find yours? Search
                 on the{' '}
-                <a href="/" style={{ color: colors.text, fontWeight: 600 }}>
+                <a href="/" style={{ color: colors.text, fontWeight: 700 }}>
                   home page
                 </a>
                 .
@@ -106,7 +106,7 @@ export default async function CityPageRoute({ params }: Params) {
           ))}
         </ul>
         <p style={{ margin: '18px 0', fontSize: '0.9375rem' }}>
-          <a href="/hallplatser" style={{ color: colors.text, fontWeight: 600 }}>
+          <a href="/hallplatser" style={{ color: colors.text, fontWeight: 700 }}>
             <Tr sv="Alla hållplatser i Sverige" en="All stops in Sweden" />
           </a>
         </p>

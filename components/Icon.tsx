@@ -62,6 +62,13 @@ const PATHS = {
   ),
   expand: <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />,
   share: <path d="M12 15V4M8 8l4-4 4 4M5 12v7h14v-7" />,
+  plane: <path d="M10.5 3.5h2l1 6 6.5 4v2l-6.5-2-.5 5 2 1.5v1.5l-3.5-1-3.5 1V20l2-1.5-.5-5-6.5 2v-2l6.5-4z" strokeLinejoin="miter" />,
+  pin: (
+    <>
+      <path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z" />
+      <circle cx="12" cy="10" r="2.2" />
+    </>
+  ),
   star: <path d="M12 3.2l2.6 5.6 6.1.7-4.5 4.2 1.2 6-5.4-3-5.4 3 1.2-6-4.5-4.2 6.1-.7z" strokeLinejoin="miter" />,
 } as const;
 

@@ -32,7 +32,7 @@ test('före avgång: inte avgått, inga hållplatser passerade', () => {
 
 test('på väg: lämnat senaste hållplatsen, nästa och försening anges', () => {
   const j = tripJourney(trip(four), '2026-11-26T14:08');
-  assert.equal(j.position, 'Har lämnat Skanstull, nästa Zinkensdamm · 3 min sen');
+  assert.equal(j.position, 'Har lämnat Skanstull, nästa Zinkensdamm · +3 min');
   assert.deepEqual(j.stops.map((s) => s.passed), [true, true, false, false]);
   // Passerad hållplats: faktisk tid. Kommande: väntad tid.
   assert.equal(j.stops[1].departure.actual, '14:06');
@@ -46,7 +46,7 @@ test('på väg: lämnat senaste hållplatsen, nästa och försening anges', () =
 
 test('framme: sista hållplatsen räknas på ankomsten', () => {
   const j = tripJourney(trip(four), '2026-11-26T14:40');
-  assert.equal(j.position, 'Framme i Radiohuset · 3 min sen');
+  assert.equal(j.position, 'Framme i Radiohuset · +3 min');
   assert.ok(j.stops.every((s) => s.passed));
   assert.equal(j.stops[0].arrival, undefined);
   assert.equal(j.stops[3].departure, undefined);
@@ -99,7 +99,7 @@ test('GPS: läget hamnar mellan rätt hållplatser och passerade följer GPS', (
   // Tiderna säger "lämnat Skanstull", GPS säger en kvart in på sträckan Skanstull–Zinkensdamm.
   const loc = locateOnRoute(j.stops, 59.3125, 18.0);
   const g = applyGps(j, loc, { lat: 59.3125, lon: 18.0, at: 1000 }, 1030);
-  assert.equal(g.position, 'Mellan Skanstull och Zinkensdamm · 850 m kvar · 3 min sen');
+  assert.equal(g.position, 'Mellan Skanstull och Zinkensdamm · 850 m kvar · +3 min');
   assert.deepEqual(g.stops.map((s) => s.passed), [true, true, false, false]);
   assert.equal(g.gps.after, 1);
   assert.equal(g.gps.metersToNext, loc.metersToNext);
@@ -108,7 +108,7 @@ test('GPS: läget hamnar mellan rätt hållplatser och passerade följer GPS', (
 test('GPS: nära nästa hållplats står det Vid, och GPS före tiderna flyttar passerade', () => {
   const j = tripJourney(trip(geo(four)), '2026-11-26T14:08');
   const g = applyGps(j, locateOnRoute(j.stops, 59.3297, 18.0), { lat: 59.3297, lon: 18.0, at: 1000 }, 1010);
-  assert.equal(g.position, 'Vid Radiohuset · 3 min sen');
+  assert.equal(g.position, 'Vid Radiohuset · +3 min');
   assert.deepEqual(g.stops.map((s) => s.passed), [true, true, true, false]);
 });
 
