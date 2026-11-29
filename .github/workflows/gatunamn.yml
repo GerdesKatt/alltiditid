@@ -41,6 +41,13 @@ jobs:
           ls -lh se.osm.pbf namn.opl
       - name: Bygg namnlistan
         run: node scripts/build-streets.mjs namn.opl
+      # Samma filer packade i loggen också, för den som inte kan hämta nedladdningen.
+      - name: Filerna som text (tar.gz, base64)
+        run: |
+          echo "GATUNAMN-START"
+          tar czf - public/gatunamn | base64 -w 0
+          echo
+          echo "GATUNAMN-SLUT"
       - uses: actions/upload-artifact@v4
         with:
           name: gatunamn
