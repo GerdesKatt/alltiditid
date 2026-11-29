@@ -3,7 +3,7 @@ import React, { useEffect, useState } from 'react';
 import type { Departure, StopOption, TransportMode } from '../lib/types';
 import { badgeLook, colors, fonts } from './styles';
 import { lineLabel, modeLabel, useLang } from '../lib/i18n';
-import { countdownFor, groupKey, lineBadge, parseLocal, splitProduct } from '../lib/lineFormat';
+import { countdownFor, formatDistance, groupKey, lineBadge, parseLocal, splitProduct } from '../lib/lineFormat';
 import { boardUrl } from '../lib/prefetch';
 import { positionAllowed, rememberPositionAllowed } from '../lib/visits';
 import InstallApp from './InstallApp';
@@ -37,6 +37,8 @@ type Props = {
   /** Ta bort en hållplats från Hem (id), eller glöm alla besök (null). */
   onForget?: (id: string | null) => void;
   onStartAt?: (start: { name: string; lat: number; lon: number } | null) => void;
+  /** Hållplatserna nära dig med avstånd, så att kortet överst kan säga hur långt det är. */
+  onNearby?: (stops: { id: string; name: string; distance: number }[] | null) => void;
 };
 
 const label: React.CSSProperties = {
@@ -55,10 +57,14 @@ const label: React.CSSProperties = {
  * och sök. Positionen sorterar dina hållplatser (närmast först) och visar andra nära dig;
  * den frågas om först när man trycker, och sparas aldrig.
  */
-export default function Home({ stops, ready = true, now, onOpenStop, onOpenTrain, onOpenAirport, onGoal, onStartAt, onForget }: Props) {
+export default function Home({ stops, ready = true, now, onOpenStop, onOpenTrain, onOpenAirport, onGoal, onStartAt, onForget, onNearby }: Props) {
   const [editing, setEditing] = useState(false);
   const { t, lang } = useLang();
   const [nearby, setNearby] = useState<Nearby[] | null>(null);
+  useEffect(() => {
+    if (nearby) onNearby?.(nearby);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nearby]);
   const [locating, setLocating] = useState(false);
   const [posError, setPosError] = useState('');
   // Utan position: platsen man själv skrev in, och vad som står i fältet.
@@ -806,12 +812,6 @@ function WayForward({ text }: { text: string }) {
       </button>
     </div>
   );
-}
-
-/** 180 m, 1,2 km, 6 km. */
-function formatDistance(m: number): string {
-  if (m < 1000) return `${Math.round(m)} m`;
-  return m < 10_000 ? `${(m / 1000).toFixed(1).replace('.', ',')} km` : `${Math.round(m / 1000)} km`;
 }
 
 /** Trafikslagen bland avgångarna, t.ex. ["subway", "bus"]. */

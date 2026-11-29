@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Departure } from '../lib/types';
 import type { MyTrip } from '../lib/myTrip';
-import { clockFor, countdownFor, lineBadge, lineName, isAlarmDelay, parseLocal } from '../lib/lineFormat';
+import { clockFor, countdownFor, formatDistance, lineBadge, lineName, isAlarmDelay, parseLocal } from '../lib/lineFormat';
 import { badgeLook, colors, fonts, labelStyle } from './styles';
 import { platformMinutes, walkVerdict } from '../lib/walk.mjs';
 import { lineLabel, trackLabel, useLang } from '../lib/i18n';
@@ -44,6 +44,10 @@ type Props = {
   boardUntil?: number | null;
   /** Hållplatsens läge när gångtiden är på: för regnet (idé 17). */
   stopAt?: { lat: number; lon: number } | null;
+  /** Kortet står på Hem: där syns ingen tavla, så kortet säger själv varifrån avgången går. */
+  onHome?: boolean;
+  /** Avståndet till hållplatsen i meter, när positionen finns. */
+  stopDistance?: number | null;
 };
 
 /**
@@ -66,6 +70,8 @@ export default function MyTripCard({
   stopAt = null,
   boardTrouble = false,
   boardUntil = null,
+  onHome = false,
+  stopDistance = null,
 }: Props) {
   const { lang, t } = useLang();
   const [shareNote, setShareNote] = useState<'' | 'copied' | 'failed'>('');
@@ -270,6 +276,8 @@ export default function MyTripCard({
       {rainLine} <span style={{ color: colors.textDim }}>· SMHI</span>
     </>
   ) : null;
+  // Varifrån: "från Herrängsplan · 180 m". På tavlan står hållplatsen redan som rubrik.
+  const fromText = `${t('från', 'from')} ${trip.stopName}${stopDistance !== null ? ` · ${formatDistance(stopDistance)}` : ''}`;
   const label = (text: string) => (
     <span style={{ ...labelStyle, flexShrink: 0 }}>
       {text}
@@ -374,6 +382,12 @@ export default function MyTripCard({
         )}
         </span>
       </div>
+
+      {showingStop && onHome ? (
+        <p aria-hidden="true" style={{ margin: '2px 0 0', fontSize: 'var(--fs-2)', color: colors.textDim }}>
+          {fromText}
+        </p>
+      ) : null}
 
       <p className="sr-only" aria-live={auto ? undefined : 'polite'}>
         {next.length ? `${t('Nästa', 'Next')}: ${spokenTimes}` : ''}
@@ -594,7 +608,7 @@ export default function MyTripCard({
           <span />
         ) : (
           <span style={{ display: 'flex', alignItems: 'center', fontSize: 'var(--fs-2)', color: colors.textDim }}>
-            {t('från', 'from')} {trip.stopName}
+            {fromText}
           </span>
         )}
         <span style={{ display: 'flex', marginLeft: 'auto' }}>

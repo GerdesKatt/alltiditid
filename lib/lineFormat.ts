@@ -195,3 +195,9 @@ export const ALARM_DELAY_MIN = 3;
 export function isAlarmDelay(d: Pick<Departure, 'status' | 'delayMinutes'>): boolean {
   return d.status === 'delayed' && (d.delayMinutes || 0) >= ALARM_DELAY_MIN;
 }
+
+/** 180 m, 1,2 km, 6 km: avståndet till en hållplats, samma på Hem och i kortet överst. */
+export function formatDistance(m: number): string {
+  if (m < 1000) return `${Math.round(m)} m`;
+  return m < 10_000 ? `${(m / 1000).toFixed(1).replace('.', ',')} km` : `${Math.round(m / 1000)} km`;
+}
