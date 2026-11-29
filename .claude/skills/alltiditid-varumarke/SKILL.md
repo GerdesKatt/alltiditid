@@ -127,11 +127,12 @@ Fler ansikten är välkomna, gärna icke-vita. Blanda in dem i vanliga Reels; g�
 
 - **Format:** 9:16 (1080×1920) för Reels och Stories, 4:5 (1080×1350) för flöde. Håll text och ansikten utanför nedersta ~20 % och översta ~10 %.
 - **Bildstil:** skandinavisk minimalism, dämpad stadspalett, **exakt en liten signalorange detalj**, filmkorn, dokumentärt och handhållet, rusningstrafik och kaos runt ett lugnt, sympatiskt (aldrig självgott) ansikte. Inga loggor, ingen läsbar text, inga synliga telefonskärmar i fotot.
-- **Överlägget (mall `klara/v3/mall-overlagg-v3.png`, senaste exempel `klara/v4/`):** strecket, rubriken under strecket i Archivo 800 bred (112 %), betong `#ECECE8` på mörk toning; nedtill staplat ordmärke, slogan, "Realtid för hela Sverige" och ikonraden Lokalt / Regionalt / Flyg, alltiditid.se till höger.
+- **Överlägget (mall `klara/v5/mall-overlagg-v4.png`, senaste exempel `klara/v5/`):** strecket, rubriken under strecket i Archivo 800 bred (112 %), betong `#ECECE8` på mörk toning; nedtill staplat ordmärke, slogan, "Realtid för hela Sverige" och ikonraden Lokalt / Regionalt / Flyg, alltiditid.se till höger.
 - **Telefonskärmar:** alltid **ljust läge**, senaste versionen av appen, statusfält fixat (5G, fulla staplar, fullt batteri). Skärmen är **statisk** i Nils POV-stillbild, inte spårad i rörelse. Skärmdumpar: `referens/skarm-*-rb.png`.
-- **Reel-struktur:** filmklipp (3,2–3,7 s var, 100 % hastighet) → telefonklipp ("Lägg den på hemskärmen.") → 0,8 s ljus övertoning → slutskylt `klara/reels/v3/slutskylt-rb-v3.png` (rosé, staplat ordmärke, slogan, Realtid för hela Sverige + ikoner, alltiditid.se). Cirka 30 s. Slutskylten och överläggets ordmärke ska ha samma orange prick över "i" (signaturen); de befintliga filerna är gjorda före signaturen och behöver en ny version.
-- **Senaste Reels:** R1 `klara/reels/v3/alltiditid-reel1-stockholm-v7.mp4`, R2 och R3 `klara/reels/v4/*-v7.mp4`.
-- **Instagram:** profilbild `instagram-v2/instagram-profil-rosa-1080.png`, flöde `instagram-v2/feed/` med bildtexter.
+- **Reel-struktur:** filmklipp (3,2–3,7 s var, 100 % hastighet) → telefonklipp ("Lägg den på hemskärmen.") → 0,8 s ljus övertoning → slutskylt `klara/reels/v5/slutskylt-rb-v4.png` (rosé, staplat ordmärke, slogan, Realtid för hela Sverige + ikoner, alltiditid.se). Cirka 30 s. Slutskylten och överläggets ordmärke har den orange pricken över "i" (`#FF6B3D`, signaturen).
+- **Senaste Reels:** `klara/reels/v5/` (R1–R3 `-v8`, R4 `alltiditid-reel4-nya-ansikten-v2.mp4`), samma klipp som v7 men med signaturpricken i slutskylten.
+- **Instagram:** profilbild `instagram-v2/instagram-profil-rosa-1080.png`, flöde `instagram-v2/feed/` med bildtexter (versionerna före signaturen i `feed/arkiv/fore-signatur/`). Nya inlägg: `instagram/verktyg/render-post.mjs` ritar pricken själv.
+- **Orange i bild:** fotot har sin egen lilla orange detalj (halsduk, mössa, paraply) när det går; ordmärkets prick är den fasta. Elins och Elias bilder saknar orange i fotot och ska inte göras om för det, pricken räcker.
 
 ## 9. Bildprompts till Nils
 
