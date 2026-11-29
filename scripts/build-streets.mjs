@@ -4,6 +4,7 @@
 //
 //   npm run gatunamn              hämtar från Overpass, ett län i taget
 //   npm run gatunamn -- namn.txt  en egen lista, ett namn per rad (t.ex. från Lantmäteriets adresser)
+//   npm run gatunamn -- se.opl    OpenStreetMap-utdrag från osmium (så gör GitHub-körningen)
 //
 // Skriver public/gatunamn/<två första bokstäverna>.json: en sorterad lista med namn.
 // Körs av .github/workflows/gatunamn.yml (GitHub har fri väg ut till Overpass), som lägger
@@ -59,9 +60,29 @@ const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 // Bara namn som går att skriva i en sökruta: bokstäver, siffror, mellanslag och lite skiljetecken.
 const usable = (s) => s.length >= 3 && s.length <= 50 && /\p{L}{3}/u.test(s) && !/[;|<>{}[\]@#$%=_]/.test(s);
 
+// OPL från osmium (osmium cat -f opl): taggarna står i fältet som börjar med T, som
+// "Tname=Hjälmsjövägen,highway=residential". Specialtecken skrivs %hex%.
+const unOpl = (s) => s.replace(/%([0-9a-fA-F]+)%/g, (_, h) => String.fromCodePoint(parseInt(h, 16)));
+function oplNames(text) {
+  const out = [];
+  for (const line of text.split('\n')) {
+    const t = line.split(' ').find((f) => f.startsWith('T'));
+    if (!t) continue;
+    for (const kv of t.slice(1).split(',')) {
+      if (kv.startsWith('name=')) out.push(unOpl(kv.slice(5)));
+    }
+  }
+  return out;
+}
+
 const names = new Set();
 const file = process.argv[2];
-if (file) {
+if (file && file.endsWith('.opl')) {
+  for (const n of oplNames(readFileSync(file, 'utf8'))) {
+    const s = clean(n);
+    if (usable(s)) names.add(s);
+  }
+} else if (file) {
   for (const line of readFileSync(file, 'utf8').split('\n')) {
     const s = clean(line);
     if (usable(s)) names.add(s);

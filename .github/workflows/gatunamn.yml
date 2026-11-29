@@ -1,7 +1,7 @@
 name: Gatunamn
 
 # Bygger listan med Sveriges gatunamn, orter och hållplatsnamn (public/gatunamn/) från
-# OpenStreetMap via Overpass, så att sökningen kan rätta felstavningar ("Hjämlsjvgn" →
+# OpenStreetMap (Geofabriks Sverigefil), så att sökningen kan rätta felstavningar ("Hjämlsjvgn" →
 # Hjälmsjövägen). Gratis, ett län i taget. Körningen ändrar inget i repot: filerna läggs
 # som en nedladdning (artifact) under körningen och läggs in med en vanlig PR.
 # Kör för hand under Actions → Gatunamn → Run workflow.
@@ -24,14 +24,23 @@ concurrency:
 jobs:
   bygg:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-      - name: Hämta namnen från OpenStreetMap
-        run: node scripts/build-streets.mjs
+      # Overpass orkar inte med Stockholms län, så hela Sverige hämtas som fil från Geofabrik
+      # (gratis, cirka 700 MB) och de namngivna gatorna, orterna och hållplatserna plockas ut.
+      - name: Hämta Sverige från OpenStreetMap (Geofabrik)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
+          curl -sSfL -o se.osm.pbf https://download.geofabrik.de/europe/sweden-latest.osm.pbf
+          osmium tags-filter -R se.osm.pbf w/highway n/place n/public_transport n/highway=bus_stop n/railway=station,halt,tram_stop -o namn.osm.pbf
+          osmium cat -f opl namn.osm.pbf -o namn.opl
+          ls -lh se.osm.pbf namn.opl
+      - name: Bygg namnlistan
+        run: node scripts/build-streets.mjs namn.opl
       - uses: actions/upload-artifact@v4
         with:
           name: gatunamn
