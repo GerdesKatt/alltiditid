@@ -1,0 +1,39 @@
+name: Gatunamn
+
+# Bygger listan med Sveriges gatunamn, orter och hållplatsnamn (public/gatunamn/) från
+# OpenStreetMap via Overpass, så att sökningen kan rätta felstavningar ("Hjämlsjvgn" →
+# Hjälmsjövägen). Gratis, ett län i taget. Körningen ändrar inget i repot: filerna läggs
+# som en nedladdning (artifact) under körningen och läggs in med en vanlig PR.
+# Kör för hand under Actions → Gatunamn → Run workflow.
+
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [main]
+    paths:
+      - scripts/build-streets.mjs
+      - .github/workflows/gatunamn.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gatunamn-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bygg:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Hämta namnen från OpenStreetMap
+        run: node scripts/build-streets.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gatunamn
+          path: public/gatunamn
+          retention-days: 14
