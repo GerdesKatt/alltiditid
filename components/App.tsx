@@ -158,6 +158,14 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
     setSelectedStopRaw(stop);
   }
   const [direction, setDirection] = useState<BoardDirection>('departures');
+  // Hållplatserna nära dig (från Hem), så att kortet överst kan säga hur långt det är till hållplatsen.
+  const [nearbyStops, setNearbyStops] = useState<{ id: string; name: string; distance: number }[] | null>(null);
+  const distanceTo = (id: string, name: string): number | null => {
+    if (!nearbyStops) return null;
+    const ids = id.split(',');
+    const hit = nearbyStops.find((n) => n.id.split(',').some((x) => ids.includes(x)) || n.name === name);
+    return hit && Number.isFinite(hit.distance) ? hit.distance : null;
+  };
   const [mode, setModeRaw] = useState<TransportMode>('all');
   // Trafikslaget minns per hållplats: den som tar T-banan från Slussen slipper välja om.
   const selectedStopIdRef = React.useRef('');
@@ -834,6 +842,8 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
           boardTrouble={myTrip.stopId === selectedStop.id && boardTrouble}
           boardUntil={myTrip.stopId === selectedStop.id ? boardUntil : null}
           trip={myTrip}
+          onHome={screen === 'home'}
+          stopDistance={distanceTo(myTrip.stopId, myTrip.stopName)}
           next={tripNext}
           alternative={tripAlternative}
           loading={tripOnBoard ? loading : tripLoading}
@@ -944,6 +954,8 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
   const autoCard = autoTrip ? (
     <MyTripCard
       trip={autoTrip.trip}
+      onHome={screen === 'home'}
+      stopDistance={distanceTo(autoTrip.trip.stopId, autoTrip.trip.stopName)}
       next={autoNext}
       alternative={autoNext[0] ? alternativeFor(autoNext[0], departures) : null}
       loading={loading}
@@ -1457,6 +1469,7 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
             changeTab('flyg');
           }}
           onStartAt={setStartAt}
+          onNearby={setNearbyStops}
           onGoal={(text, place) => {
             // Vart ska du? från Hem: till Min resa med målet ifyllt, och sök direkt.
             setGoal(text);
