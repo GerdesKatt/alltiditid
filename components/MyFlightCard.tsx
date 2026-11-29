@@ -179,7 +179,7 @@ export default function MyFlightCard({ saved, now, onRemove }: { saved: MyFlight
               <p style={{ margin: '8px 0 0', paddingTop: '8px', borderTop: `1px solid ${colors.text}`, fontSize: 'var(--fs-2)' }}>
                 {stage === 'closed'
                   ? t('Fråga flygbolaget om du inte hunnit fram.', 'Ask the airline if you have not made it.')
-                  : t(`Security-tiden har passerat. Gaten stänger ca ${plan.gateCloses}.`, `Security time has passed. The gate closes around ${plan.gateCloses}.`)}
+                  : t(`Tiden för säkerhetskontrollen har passerat. Gaten stänger ca ${plan.gateCloses}.`, `Security time has passed. The gate closes around ${plan.gateCloses}.`)}
               </p>
             </>
           ) : plan ? (

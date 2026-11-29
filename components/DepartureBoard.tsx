@@ -71,6 +71,8 @@ type Props = {
   onTripHere?: () => void;
   /** Dela tavlan (telefonens delningsmeny, annars kopieras länken). */
   onShare?: () => Promise<ShareResult>;
+  /** Visas direkt under hållplatsens namn (Din avgång i mobilen), så att man ser var kortet gäller. */
+  afterTitle?: React.ReactNode;
   /** Dela en avgång i en utfälld rad: "Buss 4 mot Radiohuset går 08:16 från Slussen." */
   onShareDeparture?: (item: Departure) => Promise<ShareResult>;
   /** Öppnar ett tågs hela resa. */
@@ -205,6 +207,7 @@ export default function DepartureBoard({
   onOpenStation,
   onTripHere,
   onShare,
+  afterTitle,
   onShareDeparture,
   onShowTrain,
   onShowTrip,
@@ -496,7 +499,7 @@ export default function DepartureBoard({
             </button>
           ) : null}
           <div style={{ flex: '1 1 auto', minWidth: 0 }}>
-            <h1 className={compactTitle ? 'board-title-compact' : undefined} style={{ fontSize: stopName.length > 16 ? 'var(--fs-title-long)' : 'var(--fs-title)', fontWeight: 800, fontStretch: 'var(--stretch-head)', lineHeight: 1, letterSpacing: '-0.015em', margin: 0, color: colors.text, overflowWrap: 'break-word', hyphens: 'auto' }}>
+            <h1 className={compactTitle ? 'board-title-compact' : undefined} style={{ fontSize: stopName.length > 16 ? 'var(--fs-title-long)' : 'var(--fs-title)', fontWeight: 800, fontStretch: 'var(--stretch-head)', lineHeight: 1, letterSpacing: '-0.015em', margin: 0, color: colors.text, overflowWrap: 'break-word', hyphens: 'manual' }}>
               {/* Ord med bindestreck (T-Centralen) bryts aldrig vid strecket, bara mellan orden. */}
               {stopName.split(' ').map((word, i) => (
                 <React.Fragment key={i}>
@@ -651,6 +654,7 @@ export default function DepartureBoard({
           </div>
         </div>
 
+        {afterTitle ? <div className="board-after-title" style={{ flexBasis: '100%', minWidth: 0, marginTop: '12px' }}>{afterTitle}</div> : null}
         <p role="status" aria-live="polite" style={{ flexBasis: '100%', margin: shareNote ? '2px 0 0' : 0, fontSize: 'var(--fs-2)', color: colors.textDim }}>
           {shareNote === 'copied'
             ? t('Länken är kopierad.', 'Link copied.')

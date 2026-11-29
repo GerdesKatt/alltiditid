@@ -68,6 +68,9 @@ const rowLink: React.CSSProperties = {
 /** Beskedet visas bara för avgångar inom den här tiden; längre fram spelar gångtiden ingen roll än. */
 const WALK_HORIZON_MIN = 60;
 
+/** Jag är ombord visas för avgångar som går inom så här många minuter, eller redan har gått. */
+const ONBOARD_HORIZON_MIN = 15;
+
 
 /**
  * En avgång. Störst är hur länge det är kvar ("3 min"), sedan destination och linje.
@@ -578,6 +581,9 @@ export default function DepartureRow({
             </button>
           ) : null}
           <span style={{ display: 'flex', flexWrap: 'wrap', gap: '0 20px', borderTop: `1px solid ${colors.border}` }}>
+            {/* Jag är ombord bara när det är rimligt: avgången går inom en kvart eller har gått.
+                En öppnad rad längre fram får färre val (dream team 29 nov). */}
+            {isSelectedTrip || direction === 'arrivals' || minutesLeft === null || minutesLeft <= ONBOARD_HORIZON_MIN ? (
             <button
               type="button"
               className="tap-44 row-link"
@@ -590,6 +596,7 @@ export default function DepartureRow({
             >
               {isSelectedTrip ? `✓ ${t('Vald resa', 'Selected trip')}` : t('Jag är ombord', "I'm on board")}
             </button>
+            ) : null}
             {showsTrain || showsTrip ? (
               <button
                 type="button"

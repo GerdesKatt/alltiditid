@@ -15,7 +15,7 @@ import { destinationCandidates, longFirstWalk, mapTrips, mergeStarts, minusMinut
 import { stockholmClock, stockholmDay } from '../../lib/sweTime.mjs';
 import { SURE, geoapifyPlaces, kmBetween, photonPlaces, placeScore, rankPlaces, splitAddress } from '../../lib/places.mjs';
 import { findInShard, shardKey } from '../../lib/addressBook.mjs';
-import { correctName, correctQuery, correctionTarget, prepareNames, shardsFor, vowelShardsFor } from '../../lib/spelling.mjs';
+import { correctName, correctQuery, correctionTarget, prepareNames, shardsFor, swedishForms, vowelShardsFor } from '../../lib/spelling.mjs';
 import { trafficForCounty } from '../../lib/countyTraffic.mjs';
 import { foldPlace } from '../../lib/transferMatch.mjs';
 import { allowedLicense, nearestStation, systemsNear } from '../../lib/mobility.mjs';
@@ -1777,6 +1777,13 @@ async function handleSearch(url, keys, context) {
   if (first.status === 200 && q.length >= 4) {
     const body = await first.clone().json().catch(() => null);
     if (body && Array.isArray(body.stops) && body.stops.length === 0) {
+      // Norska och danska former först ("sentrum" → "centrum"): gratis och säkert.
+      const sv = swedishForms(q);
+      if (sv !== q) {
+        const again = await searchStops(sv, keys, context);
+        const more = again.status === 200 ? await again.json().catch(() => null) : null;
+        if (more && Array.isArray(more.stops) && more.stops.length) return jsonResponse({ stops: more.stops, corrected: sv });
+      }
       const fix = await spellFix(q, context && context.env);
       if (fix) {
         const again = await searchStops(fix.text, keys, context);

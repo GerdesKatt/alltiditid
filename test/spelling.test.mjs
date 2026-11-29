@@ -169,3 +169,11 @@ test('riktiga namnlistan (public/gatunamn): Nils felstavningar och tvetydiga fal
   assert.equal(real('Storgatan 5'), null);
   assert.equal(real('gtgatan')?.unclear, true, 'Getgatan eller Götgatan: appen frågar');
 });
+
+test('norska och danska former blir svenska', async () => {
+  const { swedishForms } = await import('../lib/spelling.mjs');
+  assert.equal(swedishForms('sundbyberg sentrum'), 'sundbyberg centrum');
+  assert.equal(swedishForms('Oslo Sentralstasjon'), 'Oslo Centralstation');
+  assert.equal(swedishForms('Lund stasjon'), 'Lund station');
+  assert.equal(swedishForms('Sentvägen'), 'Sentvägen');
+});

@@ -172,6 +172,7 @@ export default function OnBoardPanel({
         {t('Notis till den som hämtar', 'Note for whoever is picking you up')}
       </label>
       <input
+        spellCheck={false}
         id="notis"
         type="text"
         value={riderNote}

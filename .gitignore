@@ -8,3 +8,4 @@ out/
 .DS_Store
 data/stops.json
 public/stops.json
+public/_redirects

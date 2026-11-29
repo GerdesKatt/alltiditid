@@ -150,6 +150,7 @@ export default function SearchPanel({
             {t('Sök hållplats eller station', 'Search stop or station')}
           </label>
           <input
+            spellCheck={false}
             id="sok-hallplats"
             type="search"
             autoComplete="off"
@@ -463,6 +464,7 @@ export default function SearchPanel({
                 {t('Filtrera tavlan för', 'Filter the board for')} {selectedStop.shortName || selectedStop.name}
               </label>
               <input
+                spellCheck={false}
                 id="filtrera-avgangar"
                 type="search"
                 autoComplete="off"

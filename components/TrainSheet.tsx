@@ -303,6 +303,7 @@ export default function TrainSheet({
                     {t('Vart ska du?', 'Where are you going?')}
                   </label>
                   <input
+                    spellCheck={false}
                     id="byte-dest"
                     type="search"
                     value={destQuery}

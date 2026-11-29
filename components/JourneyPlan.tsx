@@ -512,6 +512,7 @@ export default function JourneyPlan({ goal, place, onPlace, fromId, fromName, st
               {t('Var startar du?', 'Where do you start?')}
             </label>
             <input
+              spellCheck={false}
               id="fran-plats"
               type="text"
               value={fromText}

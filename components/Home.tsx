@@ -269,6 +269,7 @@ export default function Home({ stops, ready = true, now, onOpenStop, onOpenTrain
             {t('Var är du? Hållplats eller adress', 'Where are you? Stop or address')}
           </label>
           <input
+            spellCheck={false}
             id="var-ar-du"
             type="text"
             autoComplete="off"
