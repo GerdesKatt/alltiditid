@@ -120,7 +120,7 @@ export default function InstallApp({ where = 'hem' }: { where?: 'hem' | 'tavla' 
           }}
         >
           {/* Appens egen ikon och ordmärket: det ska synas att det är just den här appen. */}
-          <img src="/icon-192-v6.png" alt="" width={40} height={40} style={{ flexShrink: 0, display: 'block' }} />
+          <img src="/icon-192-v7.png" alt="" width={40} height={40} style={{ flexShrink: 0, display: 'block' }} />
           <span>
             {t('Lägg', 'Add')}{' '}
             <span style={{ fontFamily: fonts.display, fontWeight: 800, letterSpacing: '-0.015em', fontSize: 'var(--fs-4)' }}>alltid i tid</span>{' '}
