@@ -1,4 +1,7 @@
 'use client';
+import { AccessQuestion, CarDetails, useCarLeave } from './GetThere';
+import { needsAccess, resetAccess } from '../lib/getThere.mjs';
+import { clock } from '../lib/leaveBy.mjs';
 import React, { useEffect, useState } from 'react';
 import { colors, fonts } from './styles';
 import { lineLabel, useLang } from '../lib/i18n';
@@ -29,7 +32,7 @@ function storeLuggage(on: boolean) {
   }
 }
 
-type Props = { planned: PlannedTrip; now: number; onRemove: () => void };
+type Props = { planned: PlannedTrip; now: number; onRemove: () => void; onUpdate?: (p: PlannedTrip) => void };
 
 type Live = { rtTime?: string; track?: string; cancelled?: boolean; arrRt?: string };
 
@@ -94,7 +97,7 @@ function useAnchorLive(anchor: Anchor | undefined, now: number): Live | null {
  * En planerad resa överst, med nästa steg i fokus: när du ska gå, exakt vilken linje och åt
  * vilket håll, från vilket läge eller spår. Under resan går kortet vidare: kliv av, byt.
  */
-export default function PlannedTripCard({ planned, now, onRemove }: Props) {
+export default function PlannedTripCard({ planned, now, onRemove, onUpdate }: Props) {
   const { t, lang } = useLang();
   const [open, setOpen] = useState(false);
   const { anchor } = planned;
@@ -103,6 +106,8 @@ export default function PlannedTripCard({ planned, now, onRemove }: Props) {
   const trip = anchor ? withAnchorLive(planned.trip, live) : planned.trip;
   const day = dayLabel(trip.depDate, now, lang);
   const today = day === t('i dag', 'today');
+  // Bil till tåget (Nils 29 nov 2026): Hämtas motor, med kö och händelser på vägen.
+  const car = useCarLeave(planned, live?.rtTime || '', now);
   const [luggage, setLuggage] = useState(loadLuggage);
   useEffect(() => storeLuggage(luggage), [luggage]);
 
@@ -112,8 +117,10 @@ export default function PlannedTripCard({ planned, now, onRemove }: Props) {
     // Kvällen före (juryn 29 nov 2026): när man ska gå, i grått och märkt tidtabell,
     // så att väckarklockan kan ställas. Realtiden räknas in på resdagen.
     const pre = nextStep(trip, now, { luggage });
-    const leave =
-      pre.kind === 'before' && pre.walk
+    const carLeave = car && car.leaveMs !== null ? clock(car.leaveMs) : '';
+    const leave = carLeave
+      ? carLeave
+      : pre.kind === 'before' && pre.walk
         ? new Date(pre.leaveAt).toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' })
         : '';
     return (
@@ -145,7 +152,7 @@ export default function PlannedTripCard({ planned, now, onRemove }: Props) {
       >
         <span style={label}>{day}</span>
         <span style={{ fontFamily: fonts.display, fontWeight: 800, fontSize: 'var(--fs-4)', fontVariantNumeric: 'proportional-nums', color: leave && !today ? colors.textDim : colors.text }}>
-          {leave ? `${t('Gå', 'Leave')} ${leave}` : trip.dep}
+          {leave ? `${carLeave ? t('Åk', 'Leave') : t('Gå', 'Leave')} ${leave}` : trip.dep}
         </span>
         <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 'var(--fs-2)' }}>
           {t('till', 'to')} {planned.to}
@@ -191,6 +198,17 @@ export default function PlannedTripCard({ planned, now, onRemove }: Props) {
               `Bråttom: promenaden tar ${step.walkMinutes} min och den går om ${step.departsIn} min`,
               `Hurry: the walk takes ${step.walkMinutes} min and it leaves in ${step.departsIn} min`
             );
+    }
+    if (car && car.leaveMs !== null) {
+      const left = Math.max(1, Math.round((car.leaveMs - now) / 60_000));
+      big =
+        car.stage === 'early'
+          ? `${t('Åk', 'Leave')} ${clock(car.leaveMs)}`
+          : car.stage === 'soon'
+          ? t(`Åk om ${left} min`, `Leave in ${left} min`)
+          : t('Åk nu', 'Leave now');
+      sub = '';
+      hurry = car.stage === 'late';
     }
   } else if (step.kind === 'riding' && step.ride.anchor && step.ride.mode === 'flight') {
     big = t('Trevlig resa', 'Have a good flight');
@@ -274,6 +292,15 @@ export default function PlannedTripCard({ planned, now, onRemove }: Props) {
       </div>
       <JourneyLine trip={trip} now={now} />
       {anchorFor ? <p style={{ margin: '6px 0 0', fontSize: 'var(--fs-3)', fontWeight: 700, lineHeight: 1.3 }}>{anchorFor}</p> : null}
+      {car && step.kind === 'before' && anchor ? (
+        <CarDetails car={car} station={anchor.from} margin={anchor.margin} onChange={() => onUpdate?.(resetAccess(planned))} />
+      ) : null}
+      {onUpdate && step.kind === 'before' && needsAccess(planned) ? <AccessQuestion planned={planned} onUpdate={onUpdate} /> : null}
+      {onUpdate && planned.access?.kind === 'transit' && step.kind === 'before' ? (
+        <button type="button" onClick={() => onUpdate(resetAccess(planned))} style={{ minHeight: '44px', padding: 0, border: 'none', background: 'none', color: colors.text, fontSize: 'var(--fs-2)', fontWeight: 700, textDecoration: 'underline', cursor: 'pointer' }}>
+          {t('Ändra hur du tar dig dit', 'Change how you get there')}
+        </button>
+      ) : null}
       {sub ? (
         <p style={{ margin: '4px 0 0', fontSize: 'var(--fs-2)', color: hurry ? colors.amber : colors.textDim, fontWeight: hurry ? 700 : 400 }}>{sub}</p>
       ) : null}

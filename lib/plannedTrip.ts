@@ -44,6 +44,8 @@ export type PlannedTrip = {
   backup?: TicketBackup | null;
   /** Ett annat sätt att börja: bussen i stället för en lång promenad. */
   startAlt?: StartAlt | null;
+  /** Hur man tar sig till första tåget: kollektivt (resan dit ligger i trip) eller bil. */
+  access?: { kind: 'transit' | 'car'; from?: { lat: number; lon: number }; to?: { lat: number; lon: number } };
 };
 export type StartAlt = { line: string; direction: string; from: string; dep: string; walk: number; mode: string };
 
@@ -73,8 +75,9 @@ export function loadPlannedTrip(now = Date.now()): PlannedTrip | null {
   }
 }
 
-export function storePlannedTrip(p: PlannedTrip | null) {
-  if (p) track('nyckel', 0, 'planera_resa');
+/** `quiet`: en ändring av en redan sparad resa räknas inte som en ny. */
+export function storePlannedTrip(p: PlannedTrip | null, quiet = false) {
+  if (p && !quiet) track('nyckel', 0, 'planera_resa');
   try {
     if (p) window.localStorage.setItem(KEY, JSON.stringify(p));
     else window.localStorage.removeItem(KEY);

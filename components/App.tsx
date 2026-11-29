@@ -877,6 +877,10 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
             setPlanned(null);
             storePlannedTrip(null);
           }}
+          onUpdate={(next) => {
+            setPlanned(next);
+            storePlannedTrip(next, true);
+          }}
         />
       ) : null}
       {myFlight ? <MyFlightCard saved={myFlight} now={now} onRemove={() => storeMyFlight(null)} /> : null}
