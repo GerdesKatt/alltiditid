@@ -138,3 +138,34 @@ test('action=search (Varifrån vill du åka?): "frungen" hittar Fruängen', asyn
   assert.equal(body.stops[0].name, 'Fruängen');
   assert.equal(body.corrected, 'Fruängen');
 });
+
+test('riktiga namnlistan (public/gatunamn): Nils felstavningar och tvetydiga fall', async () => {
+  const fs = await import('node:fs');
+  const { correctionTarget, vowelShardsFor } = await import('../lib/spelling.mjs');
+  const dir = new URL('../public/gatunamn/', import.meta.url);
+  if (!fs.existsSync(dir)) return;
+  const load = (k) => {
+    const f = new URL(`${k}.json`, dir);
+    return fs.existsSync(f) ? prepareNames(JSON.parse(fs.readFileSync(f, 'utf8'))) : [];
+  };
+  const real = (q) => {
+    const t = correctionTarget(q);
+    let list = t ? shardsFor(t.word).flatMap(load) : [];
+    if (t && !correctName(t.word, list, 1).length) list = list.concat(vowelShardsFor(t.word).flatMap(load));
+    return correctQuery(q, (w) => correctName(w, list));
+  };
+  const cases = {
+    Hjämlsjvgn: 'Hjälmsjövägen',
+    'hjämlsjvgn 4 älvsjö': 'Hjälmsjövägen 4 älvsjö',
+    jhälmsjövägen: 'Hjälmsjövägen',
+    hgrstnsvgn: 'Hägerstensvägen',
+    'blaklintsv 4a': 'Blåklintsvägen 4a',
+    slusen: 'Slussen',
+    'sankt eriksg': 'Sankt Eriksgatan',
+    'strandvgn 7': 'Strandvägen 7',
+    valhalavgn: 'Valhallavägen',
+  };
+  for (const [typed, want] of Object.entries(cases)) assert.equal(real(typed)?.text, want, typed);
+  assert.equal(real('Storgatan 5'), null);
+  assert.equal(real('gtgatan')?.unclear, true, 'Getgatan eller Götgatan: appen frågar');
+});

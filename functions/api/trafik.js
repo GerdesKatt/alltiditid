@@ -14,7 +14,7 @@ import { destinationCandidates, longFirstWalk, mapTrips, mergeStarts, minusMinut
 import { stockholmClock, stockholmDay } from '../../lib/sweTime.mjs';
 import { SURE, geoapifyPlaces, kmBetween, photonPlaces, placeScore, rankPlaces, splitAddress } from '../../lib/places.mjs';
 import { findInShard, shardKey } from '../../lib/addressBook.mjs';
-import { correctName, correctQuery, correctionTarget, prepareNames, shardsFor } from '../../lib/spelling.mjs';
+import { correctName, correctQuery, correctionTarget, prepareNames, shardsFor, vowelShardsFor } from '../../lib/spelling.mjs';
 import { trafficForCounty } from '../../lib/countyTraffic.mjs';
 import { foldPlace } from '../../lib/transferMatch.mjs';
 import { allowedLicense, nearestStation, systemsNear } from '../../lib/mobility.mjs';
@@ -1994,16 +1994,19 @@ async function nameShardList(key, env) {
 async function spellFix(q, env) {
   const target = correctionTarget(q);
   let prepared = [];
-  if (target && env && env.ASSETS && typeof env.ASSETS.fetch === 'function') {
-    const lists = await Promise.all(shardsFor(target.word).map((k) => nameShardList(k, env)));
-    prepared = lists.flat();
+  const canRead = Boolean(env && env.ASSETS && typeof env.ASSETS.fetch === 'function');
+  if (target && canRead) prepared = (await Promise.all(shardsFor(target.word).map((k) => nameShardList(k, env)))).flat();
+  // Ingen träff och vokalen efter första bokstaven fattas ("hgrstnsvgn"): leta i filerna med en vokal där.
+  if (target && canRead && correctName(target.word, prepared, 1).length === 0) {
+    const more = vowelShardsFor(target.word);
+    if (more.length) prepared = prepared.concat((await Promise.all(more.map((k) => nameShardList(k, env)))).flat());
   }
   return correctQuery(q, (w) => correctName(w, prepared));
 }
 
 /** Lika säker som rättningen: ett tydligt namn (få fel) får vara säkert, annars frågar appen. */
 function trustFix(ranked, fix) {
-  if (!fix || fix.cost <= 1.5) return ranked;
+  if (!fix || (fix.cost <= 1.5 && !fix.unclear)) return ranked;
   return ranked.map((p) => ({ ...p, score: Math.min(p.score, SURE - 0.05) }));
 }
 
