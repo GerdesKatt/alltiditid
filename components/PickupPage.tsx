@@ -712,12 +712,12 @@ export default function PickupPage() {
   }
 
   return (
-    <div style={{ maxWidth: '32rem', margin: '0 auto' }}>
+    <div className="app-shell" style={{ maxWidth: '860px', margin: '0 auto' }}>
       <a href="#innehall" className="skip-link">
         {t('Hoppa till innehållet', 'Skip to content')}
       </a>
       <Header linkBase="/" />
-    <main id="innehall" tabIndex={-1} style={{ paddingBottom: '96px', outline: 'none' }}>
+    <main id="innehall" tabIndex={-1} style={{ maxWidth: '32rem', margin: '0 auto', paddingBottom: '96px', outline: 'none' }}>
       <ModeTabs active={null} onChange={goTab} hasJourney={false} />
       <h1 className="sr-only">{t(`Hämta vid ${stationName}`, `Pick up at ${stationName}`)}</h1>
       <div className="invert hero-card" style={{ padding: '14px 18px 16px', fontVariantNumeric: 'proportional-nums' }}>
@@ -725,6 +725,14 @@ export default function PickupPage() {
       </div>
       <p aria-live="polite" className="sr-only">
         {said}
+      </p>
+      {/* Den som fått länken vet inte vad det här är: ordmärkets slogan och en rad om tjänsten (punkt 22). */}
+      <p style={{ margin: '18px 0 0', fontSize: 'var(--fs-2)', color: colors.textDim }}>
+        <strong style={{ color: colors.text }}>alltid i tid.</strong> {t('För oss som inte kommer sent.', 'For those of us who are never late.')}{' '}
+        {t('Realtid för hela Sverige: lokalt, regionalt och flyg.', 'Real time for all of Sweden: local, regional and flights.')}{' '}
+        <a href="/" style={{ color: colors.text, fontWeight: 700 }}>
+          {t('Se avgångar', 'See departures')}
+        </a>
       </p>
     </main>
     </div>

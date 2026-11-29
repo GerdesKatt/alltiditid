@@ -17,6 +17,7 @@ type Point = { lat: number; lon: number };
 export type CarDrive = { minutes: number; delayMin: number | null; events: RoadEvent[]; checkedAt: string | null };
 
 const DRIVE_REFRESH_MS = 3 * 60_000;
+const shortStation = (name: string) => name.replace(/\bCentralstation\b/, 'C');
 /** Sant mellan valet "Bil eller skjuts" och att svaret visas, så att fokus kan följa med. */
 let justChose = false;
 
@@ -117,7 +118,8 @@ export function AccessQuestion({ planned, onUpdate }: { planned: PlannedTrip; on
   return (
     <section role="group" aria-labelledby="till-stationen-fraga" style={{ margin: '14px 0 0', paddingTop: '12px', borderTop: `1px solid ${colors.border}` }}>
       <p id="till-stationen-fraga" style={{ margin: 0, fontSize: 'var(--fs-3)', fontWeight: 700 }}>
-        {t(`Hur tar du dig till ${anchor.from}?`, `How are you getting to ${anchor.from}?`)}
+        {/* Samma korta namn som på raden under och på tavlan: "Stockholm C". */}
+        {t(`Hur tar du dig till ${shortStation(anchor.from)}?`, `How are you getting to ${shortStation(anchor.from)}?`)}
       </p>
       <div style={{ display: 'flex', gap: '8px', marginTop: '8px' }}>
         <button type="button" onClick={transit} disabled={Boolean(busy)} style={choice}>

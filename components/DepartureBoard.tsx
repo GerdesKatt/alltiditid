@@ -35,6 +35,8 @@ type Props = {
   /** Avgången som Nästa-kortet visar: gångbeskedet på tavlan gäller samma avgång. */
   focusId?: string | null;
   direction: BoardDirection;
+  /** Tillbaka till Start (pilen i överraden på mobil). */
+  onHome?: () => void;
   onDirectionChange: (direction: BoardDirection) => void;
   /** Trafikslagen som går från hållplatsen (svenska etiketter), och det valda. */
   modes: { key: TransportMode; label: string }[];
@@ -173,6 +175,7 @@ const emptyButton = {
 } as const;
 
 export default function DepartureBoard({
+  onHome,
   stopName,
   compactTitle = false,
   focusId = null,
@@ -466,6 +469,12 @@ export default function DepartureBoard({
           ) : null}
         </div>
         <div style={{ flexBasis: '100%', display: 'flex', alignItems: 'flex-end', gap: '6px' }}>
+          {onHome ? (
+            // Mobil: en synlig väg tillbaka till Start, före hållplatsens namn (granskningen 29 nov, punkt 16).
+            <button type="button" onClick={onHome} className="back-home-mobile" aria-label={t('Till Start', 'Back to Home')}>
+              <span aria-hidden="true">←</span>
+            </button>
+          ) : null}
           <div style={{ flex: '1 1 auto', minWidth: 0 }}>
             <h1 className={compactTitle ? 'board-title-compact' : undefined} style={{ fontSize: stopName.length > 16 ? 'var(--fs-title-long)' : 'var(--fs-title)', fontWeight: 800, fontStretch: 'var(--stretch-head)', lineHeight: 1, letterSpacing: '-0.015em', margin: 0, color: colors.text, overflowWrap: 'break-word', hyphens: 'auto' }}>
               {/* Ord med bindestreck (T-Centralen) bryts aldrig vid strecket, bara mellan orden. */}

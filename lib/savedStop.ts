@@ -110,7 +110,7 @@ export function saveState(state: SavedState, pageStop?: StopOption, slug?: strin
   if (state.direction === 'departures' && (slug || (pageStop && state.stop.id === pageStop.id))) {
     const path = slug ? `/${slug}` : window.location.pathname;
     if (`${window.location.pathname}${window.location.search}` !== path) {
-      window.history.replaceState(null, '', `${path}${window.location.hash}`);
+      window.history.replaceState(window.history.state, '', `${path}${window.location.hash}`);
     }
     return;
   }
@@ -123,6 +123,6 @@ export function saveState(state: SavedState, pageStop?: StopOption, slug?: strin
   else params.delete('visa');
   const next = `${base}?${params.toString()}${window.location.hash}`;
   if (next !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
-    window.history.replaceState(null, '', next);
+    window.history.replaceState(window.history.state, '', next);
   }
 }

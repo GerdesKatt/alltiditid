@@ -382,7 +382,7 @@ export default function TicketPicker({ goal, onAnchor, near = null }: Props) {
                   {departing.map(({ s, i }) => (
                     <option key={i} value={i}>
                       {time(s.departure)} {s.name}
-                      {s.track ? ` · ${t('spår', 'track')} ${s.track}` : ''}
+                      {s.track ? ` · ${t('Spår', 'Track')} ${s.track}` : ''}
                     </option>
                   ))}
                 </select>
