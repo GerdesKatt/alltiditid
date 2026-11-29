@@ -172,6 +172,11 @@ export default function MyFlightCard({ saved, now, onRemove }: { saved: MyFlight
                 {gateStatus ? <strong style={{ color: colors.amber }}>{gateStatus} · </strong> : null}
                 {t('Boarding ca', 'Boarding ~')} {plan.boarding} · {t('gaten stänger ca', 'gate closes ~')} {plan.gateCloses}
               </div>
+              {f.checkIn ? (
+                <div>
+                  {t('Incheckning', 'Check-in')}: {t('disk', 'desk')} {f.checkIn}
+                </div>
+              ) : null}
               <div style={{ color: colors.textDim, fontSize: 'var(--fs-2)' }}>
                 {plan.queue !== null && usingTypical
                   ? t(`Med ${plan.queue} min kötid, som det brukar vara då, och ${plan.walkMin}–${plan.walkMax} min till gaten. Uppskattat.`, `With ${plan.queue} min at security, as it usually is then, and ${plan.walkMin}–${plan.walkMax} min to the gate. Estimated.`)
