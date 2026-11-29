@@ -19,7 +19,7 @@ När designen ändras: uppdatera designboken, repots `.claude/skills/alltiditid-
 ## 1. Identitet
 
 - **Namn:** "alltid i tid", alltid i gemener. Domän alltiditid.se. Instagram: Alltiditid.
-- **Slogan:** "För oss som inte kommer sent." Med punkt. Samma i sidhuvud på dator, delningsbild, annonser, Reels och slutskylt. (Äldre "För oss som kommer i tid." finns kvar i Instagram-flödets kort 01; använd den inte i nytt material.)
+- **Slogan:** "För oss som inte kommer sent." Med punkt. Samma i sidhuvud på dator, delningsbild, annonser, Reels och slutskylt. Nils bekräftade 29 nov 2026 att den gäller överallt. Den äldre "För oss som kommer i tid." används inte längre.
 - **Budskapet efter slogan:** "Realtid för hela Sverige: lokalt, regionalt och flyg.", helst med ikonerna Lokalt / Regionalt / Flyg.
 - **Lova aldrig** "gratis", "utan konto" eller "utan reklam". Nils vill kunna ta betalt senare.
 - **Känsla:** kall betong, plåsterrosa, mycket luft. Stockholms tunnelbana en tisdag klockan sju. Urbant, lugnt, självsäkert utan att vara högljutt ("Acne-likt").
