@@ -20,3 +20,21 @@ test('sökförslag får ort och trafikslag', async () => {
     { id: '740000003', name: 'Karlstad Centralstation', place: 'Karlstad', modes: ['Tåg', 'Buss'] },
   ]);
 });
+
+test('"Lund stasjon" söks som Lund och ger Lund C först', async () => {
+  const asked = [];
+  globalThis.fetch = async (url) => {
+    asked.push(decodeURIComponent(String(url)));
+    return new Response(JSON.stringify({ stop_groups: [
+      { id: '740000560', name: 'Helenelund', average_daily_stop_times: 2000, transport_modes: ['TRAIN'],
+        stops: [{ id: '1', name: 'Helenelund', lat: 59.41, lon: 17.96 }] },
+      { id: '740000120', name: 'Lund Centralstation', average_daily_stop_times: 1500, transport_modes: ['TRAIN', 'BUS'],
+        stops: [{ id: '2', name: 'Lund Centralstation', lat: 55.7, lon: 13.19 }] },
+    ] }));
+  };
+  const { body } = await board('action=search&q=Lund%20stasjon', { TRAFIKLAB_REALTIME_API_KEY: 'rt' });
+  assert.ok(asked[0].includes('/stops/name/Lund?') || asked[0].includes('/stops/name/Lund'), asked[0]);
+  assert.ok(!asked[0].includes('stasjon'));
+  assert.equal(body.stops[0].name, 'Lund Centralstation');
+  assert.equal(body.corrected, 'Lund station');
+});

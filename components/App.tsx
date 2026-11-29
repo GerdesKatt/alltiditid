@@ -614,10 +614,13 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
             hasData = true;
             if (trackMemory.current.url !== url) trackMemory.current = { url, map: new Map() };
             setDepartures(markTrackChanges(trackMemory.current.map, list, Date.now()));
-            if (data.savedAt === 0) saveLastBoard(url, list, Array.isArray(data.disruptions) ? data.disruptions : []);
+            // Servern svarar med sin sparade tavla (stale) när källorna inte svarar: visa
+            // tavlans egen tid så att varningen "uppdateras inte" syns.
+            const serverSaved = data.stale && data.updatedAt ? Date.parse(data.updatedAt) : 0;
+            if (data.savedAt === 0 && !serverSaved) saveLastBoard(url, list, Array.isArray(data.disruptions) ? data.disruptions : []);
             setErrorMsg(null);
             setLoading(false);
-            setUpdatedAt(data.savedAt > 0 ? new Date(data.savedAt) : new Date());
+            setUpdatedAt(data.savedAt > 0 ? new Date(data.savedAt) : serverSaved > 0 ? new Date(serverSaved) : new Date());
             setNow(Date.now());
             setSource(data.source === 'resrobot' ? 'resrobot' : 'trafiklab-realtime');
             setDisruptions(Array.isArray(data.disruptions) ? data.disruptions : []);
