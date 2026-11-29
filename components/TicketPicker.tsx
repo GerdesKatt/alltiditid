@@ -542,9 +542,12 @@ function clockMinus(hhmm: string, minutes: number): string {
 const chip = (on: boolean): React.CSSProperties => ({
   minHeight: '44px',
   padding: '0 12px',
+  // Valt läge visas med streck under, som flikarna: bara sista handlingen är en fylld knapp
+  // (facit: en primär per skärm; granskningen varv två, punkt 6).
   border: `1px solid ${on ? colors.text : colors.borderStrong}`,
-  backgroundColor: on ? colors.accentStrong : 'transparent',
-  color: on ? colors.onAccent : colors.text,
+  boxShadow: on ? `inset 0 -3px 0 ${colors.text}` : 'none',
+  backgroundColor: 'transparent',
+  color: colors.text,
   fontSize: 'var(--fs-2)',
   fontWeight: 700,
   cursor: 'pointer',

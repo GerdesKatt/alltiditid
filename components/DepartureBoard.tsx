@@ -570,6 +570,17 @@ export default function DepartureBoard({
               <div
                 role="menu"
                 aria-label={t('Mer', 'More')}
+                // En meny lyder piltangenter: första valet får fokus, upp och ned flyttar.
+                ref={(el) => {
+                  if (el && !el.contains(document.activeElement)) (el.querySelector('[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]') as HTMLElement | null)?.focus();
+                }}
+                onKeyDown={(e) => {
+                  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+                  e.preventDefault();
+                  const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[role^="menuitem"]'));
+                  const at = items.indexOf(document.activeElement as HTMLElement);
+                  items[(at + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
+                }}
                 style={{
                   position: 'absolute',
                   right: 0,

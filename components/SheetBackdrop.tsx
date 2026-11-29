@@ -12,7 +12,8 @@ export default function SheetBackdrop({ onClose }: { onClose: () => void }) {
       style={{
         position: 'fixed',
         inset: 0,
-        zIndex: 39,
+        // Över sidhuvudet (40), under arken (45).
+        zIndex: 44,
         backgroundColor: 'rgba(18, 16, 25, 0.45)',
       }}
     />

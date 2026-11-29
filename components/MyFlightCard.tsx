@@ -133,7 +133,7 @@ export default function MyFlightCard({ saved, now, onRemove }: { saved: MyFlight
     ? [
         f.terminal ? `Terminal ${f.terminal}` : '',
         f.gate ? `Gate ${f.gate}` : t('Gate visas ca en timme före avgång', 'Gate shown about an hour before departure'),
-        f.checkIn ? `${t('Incheckning disk', 'Check-in desk')} ${f.checkIn}` : '',
+        f.checkIn ? `${t('Incheckning disk', 'Check-in desk')} ${f.checkIn.replace(/(\d)\s*-\s*(\d)/g, '$1–$2')}` : '',
       ].filter(Boolean)
     : [];
 

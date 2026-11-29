@@ -30,6 +30,8 @@ type Props = {
   showingStop: boolean;
   onShowStop: () => void;
   onRemove: () => void;
+  /** Inställt utan ersättare: öppnar Min resa med målet ifyllt. */
+  onPlan?: (to: string) => void;
   /** Nästa avgång är inställd: det man tar i stället. */
   alternative?: Departure | null;
   /** Inte sparad: ett förslag (den du brukar ta, eller nästa avgång). Visar Spara i stället för Ta bort. */
@@ -63,6 +65,7 @@ export default function MyTripCard({
   showingStop,
   onShowStop,
   onRemove,
+  onPlan,
   alternative = null,
   auto,
   autoMode,
@@ -384,6 +387,8 @@ export default function MyTripCard({
         </span>
         {/* På smala skärmar bryts etiketten under knapparna i stället för att trycka ihop målet. */}
         <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 0, minWidth: 0 }}>
+        {/* De tre verktygen hålls ihop på en rad; bara etiketten får brytas. */}
+        <span style={{ display: 'inline-flex', flexShrink: 0 }}>
         {canSpeak && head ? (
           <button
             type="button"
@@ -433,6 +438,7 @@ export default function MyTripCard({
             <Icon name="expand" size={18} />
           </button>
         ) : null}
+        </span>
         {label(
           auto === 'habit'
             ? t('Du brukar ta', 'You usually take')
@@ -649,7 +655,13 @@ export default function MyTripCard({
       {next[0]?.status === 'cancelled' && !alternative ? (
         // Inget att ta i stället på tavlan: säg det, så att kortet inte slutar mitt i (granskningen 29 nov, punkt 2).
         <p style={{ margin: '10px 0 0', fontSize: 'var(--fs-2)' }}>
-          {t(`Ingen annan avgång mot ${trip.destination} på tavlan just nu.`, `No other departure to ${trip.destination} on the board right now.`)}
+          {t(`Ingen annan avgång mot ${trip.destination} på tavlan just nu.`, `No other departure to ${trip.destination} on the board right now.`)}{' '}
+          {onPlan ? (
+            // Alltid ett nästa steg, även när bilraden saknas (granskningen varv två, punkt 3).
+            <button type="button" onClick={() => onPlan(trip.destination)} className="row-link" style={{ minHeight: '44px', padding: 0, border: 'none', background: 'none', color: 'inherit', font: 'inherit', fontWeight: 700, textDecoration: 'underline', cursor: 'pointer' }}>
+              {t(`Sök annan resa till ${trip.destination}`, `Find another trip to ${trip.destination}`)}
+            </button>
+          ) : null}
         </p>
       ) : null}
 
@@ -709,6 +721,7 @@ export default function MyTripCard({
 
       {big && head ? (
         <BigView
+          go={kind === 'go'}
           onClose={closeBig}
           badge={lineLabel(planB ? lineBadge(planB.line) : badge, lang)}
           look={planB ? badgeLook({ line: planB.line, transportMode: planB.transportMode, operator: planB.operator }) : look}
@@ -787,6 +800,8 @@ function BigView(props: {
   fill: number | null;
   closeLabel: string;
   title: string;
+  /** Gå nu: samma färg som kortet. */
+  go?: boolean;
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const { onClose } = props;
@@ -812,7 +827,7 @@ function BigView(props: {
   }, [onClose]);
   if (typeof document === 'undefined') return null;
   return createPortal(
-    <div role="dialog" aria-modal="true" aria-label={props.title} className="hero-card big-view expand-in" onClick={onClose}>
+    <div role="dialog" aria-modal="true" aria-label={props.title} className={`hero-card big-view expand-in${props.go ? ' hero-go' : ''}`} onClick={onClose}>
       <button ref={closeRef} type="button" onClick={onClose} className="row-link big-view-close">
         {props.closeLabel}
       </button>
@@ -901,9 +916,10 @@ const iconButton: React.CSSProperties = {
   display: 'inline-flex',
   alignItems: 'center',
   justifyContent: 'center',
-  width: '40px',
+  // 44 px egen yta var, utan överlapp (granskningen varv två, punkt 5).
+  width: '44px',
   height: '44px',
-  margin: '-12px 0 -12px -8px',
+  margin: '-12px 0 -12px 0',
   padding: 0,
   border: 'none',
   background: 'none',

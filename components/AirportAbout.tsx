@@ -26,7 +26,7 @@ export default function AirportAbout({ airport, pages }: { airport: AirportPage;
               Avgångar och ankomster på {airport.name} ({airport.iata}) i realtid, med gate, nya tider och inställda
               flyg.
               {airport.waitTimes
-                ? ' Här ser du också hur lång kön i säkerhetskontrollen är just nu, och hur lång den brukar vara.'
+                ? ' Här ser du också hur lång kötiden i security är just nu, och hur lång den brukar vara.'
                 : ''}{' '}
               Spara ditt flyg, så räknar appen ut när du behöver gå hemifrån.
             </>

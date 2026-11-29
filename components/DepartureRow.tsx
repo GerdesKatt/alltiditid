@@ -335,7 +335,8 @@ export default function DepartureRow({
               marginTop: '2px',
               overflow: 'hidden',
               textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
+              // Med gångbesked får raden brytas, så att spåret aldrig klipps (granskningen varv två, punkt 9).
+              whiteSpace: walk ? 'normal' : 'nowrap',
             }}
           >
             {walk ? (

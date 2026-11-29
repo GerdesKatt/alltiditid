@@ -53,7 +53,9 @@ export default function StationSheet({ stop, page, neighbours, coords, onSelectS
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
     return () => {
-      if (before && document.contains(before)) before.focus?.({ preventScroll: true });
+      // Öppnad från Mer-menyn: menyvalet finns inte kvar, då går fokus till Mer-knappen.
+      const back = before && document.contains(before) ? before : (document.querySelector('[aria-haspopup="menu"]') as HTMLElement | null);
+      back?.focus?.({ preventScroll: true });
     };
   }, []);
   useEffect(() => {

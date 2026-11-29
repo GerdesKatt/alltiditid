@@ -285,7 +285,7 @@ export default function FlightView({ initialAirport }: Props) {
               textAlign: 'left',
             }}
           >
-            <span style={{ fontWeight: 700, color: colors.textDim, whiteSpace: 'nowrap' }}>{t('Säkerhetskontroll', 'Security')}</span>
+            <span style={{ fontWeight: 700, color: colors.textDim, whiteSpace: 'nowrap' }}>{t('Security', 'Security')}</span>
             {/* Bryter rad hellre än att klippa "T4 In…" (N10). */}
             <span style={{ flex: 1, minWidth: 0, display: 'flex', flexWrap: 'wrap', gap: '0 12px' }}>
               {queues
@@ -367,7 +367,8 @@ export default function FlightView({ initialAirport }: Props) {
           </button>
         </div>
       ) : loading && flights.length === 0 ? (
-        <div style={emptyState}>{t('Hämtar flyg…', 'Loading flights…')}</div>
+        // Hög som en skärm, så att texten under inte knuffas ned när listan kommer (layoutskift).
+        <div style={{ ...emptyState, minHeight: '100svh' }}>{t('Hämtar flyg…', 'Loading flights…')}</div>
       ) : shown.length === 0 ? (
         <div style={emptyState}>
           {filter ? t('Inga flyg matchar filtret.', 'No flights match the filter.') : t('Inga fler flyg i dag.', 'No more flights today.')}
@@ -516,9 +517,11 @@ function FlightRow({
   if (f.via?.length) details.push([t('Via', 'Via'), f.via.join(', ')]);
   if (notes.length) details.push([t('Status', 'Status'), notes.join(' · ')]);
   if (left && statusLine !== left) details.push([arrivals ? t('Landar', 'Lands') : t('Avgår', 'Departs'), left]);
-  if (!arrivals && f.checkIn) details.push([t('Incheckning', 'Check-in'), `${t('Disk', 'Desk')} ${f.checkIn}`]);
+  // Inställt: incheckning och kö hjälper ingen. Säg vad man gör (granskningen varv två, punkt 3).
+  if (cancelled && !arrivals) details.push([t('Inställt', 'Cancelled'), t('Flygbolaget bokar om dig. Kolla deras app eller sms.', 'The airline rebooks you. Check their app or texts.')]);
+  if (!arrivals && !cancelled && f.checkIn) details.push([t('Incheckning', 'Check-in'), `${t('Disk', 'Desk')} ${f.checkIn.replace(/(\d)\s*-\s*(\d)/g, '$1–$2')}`]);
   // Kötiden i säkerheten visas i raden ovanför tavlan och i förklaringen, inte en tredje gång här.
-  if (!arrivals && queueText && !plan) details.push([t('Säkerhet nu', 'Security now'), queueText]);
+  if (!arrivals && !cancelled && queueText && !plan) details.push([t('Security nu', 'Security now'), queueText]);
   const pickupHref = arrivals && !cancelled && !f.done ? flightPickupLink({ flightId: f.flightId, airport, scheduledAt: f.scheduledAt }, '') : null;
   if (f.codeshare?.length) details.push([t('Även som', 'Also as'), f.codeshare.join(', ')]);
 
@@ -543,8 +546,8 @@ function FlightRow({
           textAlign: 'left',
           cursor: 'pointer',
           font: 'inherit',
-          opacity: f.done || gone ? 0.7 : 1,
         }}
+        className={f.done || gone ? 'row-unreachable' : undefined}
       >
         <span
           style={{

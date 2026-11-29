@@ -11,7 +11,7 @@ import TellFriend from './TellFriend';
 import { lineLabel, trackLabel, trainPosition, useLang } from '../lib/i18n';
 
 type Part = { scheduled: string; estimated?: string; actual?: string; delay: number };
-type Stop = { name: string; signature?: string; arrival?: Part; departure?: Part; passed?: boolean };
+type Stop = { name: string; signature?: string; arrival?: Part; departure?: Part; passed?: boolean; cancelled?: boolean };
 type Journey = { number: string; date?: string; product: string; operator?: string; to?: string; position?: string; stops: Stop[] };
 
 const smallButton: React.CSSProperties = {
@@ -35,12 +35,15 @@ export default function MyTrainCard({
   onOpen,
   onPickByte,
   onRemove,
+  onPlan,
 }: {
   train: MyTrain;
   onOpen: () => void;
   /** Öppnar tågets resa för att välja station och byte. */
   onPickByte: () => void;
   onRemove: () => void;
+  /** Inställt tåg: öppnar Min resa med målet ifyllt. */
+  onPlan?: (to: string) => void;
 }) {
   const { lang, t } = useLang();
   const [journey, setJourney] = useState<Journey | null>(null);
@@ -85,6 +88,10 @@ export default function MyTrainCard({
   const byteStop = byte ? journey?.stops.find((s) => s.name === byte.station) : undefined;
   const offStop = train.off ? journey?.stops.find((s) => s.name === train.off) : undefined;
   const target = byteStop || offStop || last;
+  // Inställt dit man ska, eller på alla stopp som är kvar: då finns ingen ankomst att visa eller dela
+  // (granskningen varv två: kortet sade "Framme 13:33" om ett inställt tåg).
+  const left = journey ? journey.stops.filter((s) => !s.passed) : [];
+  const trainCancelled = Boolean(journey && (target?.cancelled || (left.length > 0 && left.every((s) => s.cancelled))));
   const arr = target?.arrival;
   const shown = arr?.actual || arr?.estimated;
   const byteArrival = journey && byteStop ? arrivalAt(journey, byteStop) : '';
@@ -218,7 +225,14 @@ export default function MyTrainCard({
         {journey ? `${journey.product} ${journey.number}` : `${t('Tåg', 'Train')} ${train.number}`}
         {journey?.to ? <span style={{ fontWeight: 700, color: colors.textDim }}> {t('mot', 'to')} {journey.to}</span> : null}
       </h2>
-      {journey?.position ? (
+      {trainCancelled && target ? (
+        <p role="alert" style={{ margin: '6px 0 0', fontSize: 'var(--fs-3)', fontWeight: 700, color: colors.cancelledText }}>
+          {t(`Inställt till ${target.name}.`, `Cancelled to ${target.name}.`)}{' '}
+          <span style={{ fontWeight: 400, color: colors.text }}>
+            {t('Kolla med tågbolaget vilken avgång du får ta i stället.', 'Check with the train company which departure to take instead.')}
+          </span>
+        </p>
+      ) : journey?.position ? (
         <p style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: '6px 0 0', fontSize: 'var(--fs-3)', fontWeight: 700 }}>
           <span className="rt-dot" aria-hidden="true" />
           {trainPosition(journey.position, lang)}
@@ -233,7 +247,7 @@ export default function MyTrainCard({
       ) : (
         <p style={{ margin: '6px 0 0', color: colors.textDim }}>{t('Hämtar tåget…', 'Loading the train…')}</p>
       )}
-      {target && arr ? (
+      {target && arr && !trainCancelled ? (
         <p style={{ margin: '6px 0 0', fontSize: 'var(--fs-3)' }}>
           {arrived ? t('Kom fram till', 'Arrived at') : t('Framme i', 'Arrives at')} {target.name}{' '}
           {shown && shown !== arr.scheduled ? (
@@ -250,7 +264,7 @@ export default function MyTrainCard({
         </p>
       ) : null}
 
-      {homeKey && homeShown ? (
+      {homeKey && homeShown && !trainCancelled ? (
         <div className="hero-card" style={{ margin: '10px 0 0', padding: '10px 12px' }} role="status">
           <strong style={{ display: 'block', fontFamily: fonts.display, fontSize: 'var(--fs-4)' }}>
             {t(`Framme ${homeShown}.`, `Arrived ${homeShown}.`)}{' '}
@@ -342,12 +356,17 @@ export default function MyTrainCard({
             {t('Hela resan', 'Whole journey')}
           </button>
         )}
-        {notFound ? null : (
+        {notFound || trainCancelled ? null : (
           <button type="button" onClick={onPickByte} style={smallButton}>
             {byte ? t('Ändra byte', 'Change connection') : t('Kolla ett byte', 'Check a connection')}
           </button>
         )}
-        {shareText ? (
+        {trainCancelled && target && onPlan ? (
+          <button type="button" onClick={() => onPlan(target.name)} style={smallButton}>
+            {t(`Sök annan resa till ${target.name}`, `Find another trip to ${target.name}`)}
+          </button>
+        ) : null}
+        {shareText && !trainCancelled ? (
           <button type="button" onClick={shareArrival} style={smallButton} aria-describedby={copied ? 'dela-ankomst-kopierat' : undefined}>
             {t('Dela ankomst', 'Share arrival')}
           </button>

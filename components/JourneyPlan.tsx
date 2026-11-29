@@ -92,7 +92,7 @@ export function trackText(mode: string, value: string, t: (sv: string, en: strin
   if (/^(spår|läge|track|stand)\b/i.test(value)) return value;
   // Flyg: terminalen står redan med ord ("terminal 5").
   if (mode === 'flight') return value;
-  return mode === 'bus' || mode === 'tram' ? `${t('läge', 'stand')} ${value}` : `${t('spår', 'track')} ${value}`;
+  return mode === 'bus' || mode === 'tram' ? `${t('Läge', 'Stand')} ${value}` : `${t('Spår', 'Track')} ${value}`;
 }
 
 /** Datumet i svensk tid, så att "i dag" och "i morgon" stämmer även på en telefon i en annan tidszon. */
@@ -416,9 +416,12 @@ export default function JourneyPlan({ goal, place, onPlace, fromId, fromName, st
   const chip = (on: boolean): React.CSSProperties => ({
     minHeight: '44px',
     padding: '0 12px',
+    // Valt läge visas med streck under, som flikarna: bara sista handlingen är en fylld knapp
+    // (facit: en primär per skärm; granskningen varv två, punkt 6).
     border: `1px solid ${on ? colors.text : colors.borderStrong}`,
-    backgroundColor: on ? colors.accentStrong : 'transparent',
-    color: on ? colors.onAccent : colors.text,
+    boxShadow: on ? `inset 0 -3px 0 ${colors.text}` : 'none',
+    backgroundColor: 'transparent',
+    color: colors.text,
     fontSize: 'var(--fs-2)',
     fontWeight: 700,
     cursor: 'pointer',
@@ -564,17 +567,7 @@ export default function JourneyPlan({ goal, place, onPlace, fromId, fromName, st
                 type="button"
                 aria-pressed={byCar === car}
                 onClick={() => setByCar(car)}
-                style={{
-                  flex: 1,
-                  minHeight: '44px',
-                  borderRadius: 'var(--radius-control)',
-                  border: `1px solid ${byCar === car ? colors.text : colors.borderStrong}`,
-                  backgroundColor: byCar === car ? colors.text : 'transparent',
-                  color: byCar === car ? colors.bg : colors.text,
-                  fontSize: 'var(--fs-2)',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                }}
+                style={{ ...chip(byCar === car), flex: 1 }}
               >
                 {text}
               </button>
