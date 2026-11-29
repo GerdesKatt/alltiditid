@@ -1,0 +1,26 @@
+export type LatLon = { lat: number; lon: number };
+export type RoadEvent = {
+  id: string;
+  kind: 'accident' | 'obstacle' | 'roadwork' | 'restriction' | 'info';
+  severity: number;
+  severityText: string;
+  road: string;
+  place: string;
+  lanes: number;
+  lat: number;
+  lon: number;
+  line?: LatLon[];
+};
+export type TravelSegment = { id: string; name: string; extraSec: number; line: LatLon[] };
+export const NEAR_ROUTE_M: number;
+export const MAX_EVENTS: number;
+export function wktPoint(wkt: unknown): LatLon | null;
+export function wktLine(wkt: unknown): LatLon[];
+export function parseSituations(situations: unknown, nowMs: number): RoadEvent[];
+export function parseTravelTimes(routes: unknown): TravelSegment[];
+export function distanceToLine(p: LatLon, line: LatLon[]): number;
+export function boundsOf(line: LatLon[], padM?: number): { s: number; n: number; w: number; e: number };
+export function thinLine(line: LatLon[], max?: number): LatLon[];
+export function eventsAlong(route: LatLon[], events: RoadEvent[], maxM?: number): Omit<RoadEvent, 'line'>[];
+export function delayAlong(route: LatLon[], segments: TravelSegment[], maxM?: number): { minutes: number; segments: number } | null;
+export function routeLine(geometry: unknown): LatLon[];
