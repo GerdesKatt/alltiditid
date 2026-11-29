@@ -51,6 +51,41 @@ test('action=drive räknar körtid med avrundad start och skickar inte exakt pla
 test('action=drive kräver POST och platser i Sverige', async () => {
   const outside = await drive({ from: { lat: 48.85, lon: 2.35 }, to: { lat: 55.7, lon: 13.18 } });
   assert.equal(outside.status, 400);
-  const noKey = await drive({ from: { lat: 55.7, lon: 13.18 }, to: { lat: 55.6, lon: 13.0 } }, {});
-  assert.equal(noKey.status, 503);
+});
+
+test('utan Geoapify-nyckel räknas körtiden med OSRM (OpenStreetMap)', async () => {
+  const seen = [];
+  const orig = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    seen.push(String(url));
+    if (String(url).includes('routing.openstreetmap.de')) {
+      return new Response(JSON.stringify({ code: 'Ok', routes: [{ duration: 1500, distance: 41200, geometry: { type: 'LineString', coordinates: [[18.06, 59.33], [17.93, 59.65]] } }] }), { status: 200 });
+    }
+    return new Response('nej', { status: 500 });
+  };
+  try {
+    const r = await drive({ from: { lat: 59.3301, lon: 18.0601 }, to: { lat: 59.6498, lon: 17.93 } }, {});
+    assert.equal(r.status, 200);
+    assert.equal(r.body.minutes, 25);
+    assert.equal(r.body.km, 41.2);
+    assert.ok(seen.some((u) => u.includes('/driving/18.06,59.33;17.93,59.6498')), seen.join(' '));
+    assert.ok(!seen.some((u) => u.includes('geoapify')));
+  } finally {
+    globalThis.fetch = orig;
+  }
+});
+
+test('Geoapify som inte svarar ger OSRM som reserv', async () => {
+  const orig = globalThis.fetch;
+  globalThis.fetch = async (url) =>
+    String(url).includes('routing.openstreetmap.de')
+      ? new Response(JSON.stringify({ code: 'Ok', routes: [{ duration: 600, distance: 9000, geometry: { type: 'LineString', coordinates: [[13.18, 55.7], [13.0, 55.6]] } }] }), { status: 200 })
+      : new Response('fel', { status: 500 });
+  try {
+    const r = await drive({ from: { lat: 55.7, lon: 13.18 }, to: { lat: 55.6, lon: 13.0 } });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.minutes, 10);
+  } finally {
+    globalThis.fetch = orig;
+  }
 });
