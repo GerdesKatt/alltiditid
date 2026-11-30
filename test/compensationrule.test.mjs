@@ -54,3 +54,9 @@ test('lång sträcka: inget under 60 min, sedan 25 och 50 %', () => {
   assert.equal(compensationShare(119, true), 25);
   assert.equal(compensationShare(120, true), 50);
 });
+
+test('Öresundståg och Västtåg ger 20-minutersregeln också på långa sträckor', () => {
+  assert.equal(isLongRoute({ km: 320, product: 'Öresundståg' }), false);
+  assert.equal(isLongRoute({ km: 250, product: 'Regionaltåg', operator: 'Västtåg' }), false);
+  assert.equal(isLongRoute({ km: 250, product: 'Regionaltåg', operator: 'Mälartåg' }), true);
+});

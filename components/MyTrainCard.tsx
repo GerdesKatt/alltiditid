@@ -132,7 +132,7 @@ export default function MyTrainCard({
   // 150 km eller mer från 60 min (EU-förordningen), så att ingen på ett långt tåg lovas pengar för 25 min.
   const arrived = Boolean(arr?.actual) || Boolean(target?.passed);
   const lateBy = arr?.delay || 0;
-  const longRoute = isLongRoute({ km: routeKm(journey?.stops || []), product: journey?.product });
+  const longRoute = isLongRoute({ km: routeKm(journey?.stops || []), product: journey?.product, operator: journey?.operator });
   const share = compensationShare(lateBy, longRoute);
   const compensation = share > 0;
   // Bolagets egen ansökan, när vi vet vilket bolag som kör tåget.
@@ -340,8 +340,9 @@ export default function MyTrainCard({
               : t(`Väntas bli ${lateBy} min sent till ${target?.name}`, `Expected ${lateBy} min late to ${target?.name}`)}
           </strong>
           {t(
-            `Det kan ge ${share} % av biljetten tillbaka.`,
-            `You may get ${share}% of the fare back.`
+            // Aldrig ett löfte: periodkort ger mindre, och vid t.ex. oväder kan bolaget säga nej.
+            `Du kan ha rätt till ${share} % av biljettpriset, mindre med periodkort. Bolaget avgör.`,
+            `You may be entitled to ${share}% of the fare, less with a season ticket. The operator decides.`
           )}{' '}
           <a
             href={claim.url}

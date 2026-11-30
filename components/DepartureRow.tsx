@@ -196,7 +196,7 @@ export default function DepartureRow({
   // Snabbtåg och nattåg går längre än 150 km: där börjar ersättningen först vid 60 min (EU-förordningen).
   const compensation =
     isCancelled ||
-    (isDelayed && (item.delayMinutes || 0) >= compensationThreshold(isLongRoute({ product: `${item.line} ${item.operator}` })));
+    (isDelayed && (item.delayMinutes || 0) >= compensationThreshold(isLongRoute({ product: item.line, operator: item.operator })));
 
   // Tidtabellstider: grå siffra och ordet "tidtabell" under, inget tilde.
   // Ett tåg som står kvar har ingen nedräkning: ordinarie tid under alla filter (inte "Nu" under Alla
