@@ -114,3 +114,18 @@ test('API: turens resa får GPS-läge när operatören har det, annars läget ur
   await board('action=trip&id=tur-3&date=2026-11-26', { TRAFIKLAB_REALTIME_API_KEY: 'rt' });
   assert.equal(feeds.length, before);
 });
+
+test('trängseln följer med när flödet skickar den', async () => {
+  const { occupancyLevel } = await import('../lib/occupancy.mjs');
+  const withOcc = len(2, [
+    ...str(1, 'e-o'),
+    ...len(4, [...len(1, str(1, 'occ1')), ...len(2, [...f32(1, 58.4), ...f32(2, 15.6)]), ...vint(5, 1795700000), ...vint(9, 3)]),
+  ]);
+  const pos = vehiclePositions(new Uint8Array([...header, ...withOcc, ...vehicle('t9', 57.7, 11.97, 1795700100)]));
+  assert.equal(pos.occ1[3], 3);
+  assert.equal(pos.t9.length, 3);
+  assert.equal(occupancyLevel(pos.occ1[3]), 'full');
+  assert.equal(occupancyLevel(1), 'seats');
+  assert.equal(occupancyLevel(7), '');
+  assert.equal(occupancyLevel(undefined), '');
+});

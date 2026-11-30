@@ -12,9 +12,10 @@ import { loadStopIndex } from '../lib/stopIndex';
 import { stationByName } from '../lib/carInstead.mjs';
 import { PICKUP_MARGIN, clock, earlierNotice, leaveByMs, leaveStage, steadyNext, type Steady } from '../lib/leaveBy.mjs';
 import { eventText, type RoadEvent } from '../lib/roadEventText';
+import { conditionText, type RoadCondition } from '../lib/roadConditionText';
 
 type Point = { lat: number; lon: number };
-export type CarDrive = { minutes: number; delayMin: number | null; events: RoadEvent[]; checkedAt: string | null };
+export type CarDrive = { minutes: number; delayMin: number | null; events: RoadEvent[]; roadCondition?: RoadCondition | null; checkedAt: string | null };
 
 const DRIVE_REFRESH_MS = 3 * 60_000;
 const shortStation = (name: string) => name.replace(/\bCentralstation\b/, 'C');
@@ -170,6 +171,7 @@ export function useCarLeave(planned: PlannedTrip, liveDep: string, now: number) 
           minutes: d.minutes,
           delayMin: Number.isFinite(d.delayMin) ? d.delayMin : null,
           events: Array.isArray(d.events) ? d.events : [],
+          roadCondition: d.roadCondition && Number.isFinite(d.roadCondition.code) ? d.roadCondition : null,
           checkedAt: typeof d.checkedAt === 'string' ? d.checkedAt : null,
         });
       } catch {
@@ -249,6 +251,12 @@ export function CarDetails({
                 );
               })}
             </ul>
+          ) : null}
+          {d.roadCondition ? (
+            // Väglaget (Trafikverket RoadCondition): bara när det är besvärligt, i fet orange vid is och snö.
+            <p style={{ margin: '6px 0 0', fontWeight: d.roadCondition.code >= 3 ? 700 : 400, color: d.roadCondition.code >= 3 ? colors.amber : colors.text }}>
+              {conditionText(d.roadCondition, lang)}
+            </p>
           ) : null}
           {d.checkedAt ? (
             <p style={{ margin: '4px 0 0', color: colors.textDim }}>
