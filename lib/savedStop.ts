@@ -33,7 +33,7 @@ function knownStop(id: string): StopOption | undefined {
 
 function isValidId(id: string): boolean {
   // Ett eller flera Trafiklab-id:n, separerade med komma.
-  return /^\d{6,12}(,\d{6,12}){0,3}$/.test(id);
+  return /^(?:\d{6,12}(,\d{6,12}){0,3}|(?:no|fit|fil):[\w:.-]{2,60})$/.test(id);
 }
 
 function fromUrl(): SavedState | null {

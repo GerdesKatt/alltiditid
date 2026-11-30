@@ -14,7 +14,7 @@ export function loadRecentStops(): StopOption[] {
     if (!Array.isArray(data)) return [];
     return data
       .map((d) => ({ id: String(d?.id || ''), name: String(d?.name || '').slice(0, 80) }))
-      .filter((d) => /^\d{6,12}(,\d{6,12}){0,3}$/.test(d.id) && d.name)
+      .filter((d) => /^(?:\d{6,12}(,\d{6,12}){0,3}|(?:no|fit|fil):[\w:.-]{2,60})$/.test(d.id) && d.name)
       .slice(0, MAX_RECENT);
   } catch {
     return [];

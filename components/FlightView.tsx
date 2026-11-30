@@ -188,7 +188,7 @@ export default function FlightView({ initialAirport }: Props) {
         className="chip-scroll"
         style={{ display: 'flex', gap: '2px 18px', marginBottom: '14px', overflowX: 'auto', paddingBottom: '2px' }}
       >
-        {AIRPORTS.map((a) => {
+        {AIRPORTS.filter((a) => !a.more || a.iata === airport).map((a) => {
           const active = a.iata === airport;
           return (
             <button
