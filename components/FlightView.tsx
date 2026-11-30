@@ -182,42 +182,6 @@ export default function FlightView({ initialAirport }: Props) {
 
   return (
     <section id="flygtavla" aria-labelledby="flyg-rubrik" style={{ marginBottom: '26px' }}>
-      <div
-        role="group"
-        aria-label={t('Flygplats', 'Airport')}
-        className="chip-scroll"
-        style={{ display: 'flex', gap: '2px 18px', marginBottom: '14px', overflowX: 'auto', paddingBottom: '2px' }}
-      >
-        {AIRPORTS.filter((a) => !a.more || a.iata === airport).map((a) => {
-          const active = a.iata === airport;
-          return (
-            <button
-              key={a.iata}
-              type="button"
-              aria-pressed={active}
-              onClick={() => setAirport(a.iata)}
-              // Flygplatserna som text, vald med ett streck under: inga knappar som konkurrerar med listan.
-              style={{
-                minHeight: '44px',
-                padding: '0',
-                border: 'none',
-                borderRadius: 0,
-                backgroundColor: 'transparent',
-                color: active ? colors.text : colors.textDim,
-                boxShadow: active ? `inset 0 -2px 0 ${colors.text}` : 'none',
-                fontFamily: 'inherit',
-                fontSize: 'var(--fs-3)',
-                fontWeight: active ? 800 : 700,
-                cursor: 'pointer',
-                flexShrink: 0,
-              }}
-            >
-              {a.short}
-            </button>
-          );
-        })}
-      </div>
-
       {/* Samma överrad som tavlan: "Avgångar · 11:52 · var 10 min". */}
       <span style={{ ...labelStyle, display: 'block', marginBottom: '4px' }}>
         {arrivals ? t('Ankomster', 'Arrivals') : t('Avgångar', 'Departures')}
@@ -233,26 +197,66 @@ export default function FlightView({ initialAirport }: Props) {
         {airportObj.name}
       </h1>
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px 8px', alignItems: 'center', marginBottom: '10px' }}>
-        <DirectionToggle direction={direction} onChange={setDirection} />
-        <input
-          spellCheck={false}
-          type="search"
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-          placeholder={t('Flightnummer, stad eller flygplats (t.ex. CPH)', 'Flight number, city or airport (e.g. CPH)')}
-          aria-label={t('Filtrera på flightnummer, stad, flygplats eller flygbolag', 'Filter by flight number, city, airport or airline')}
-          style={{
-            flex: '1 1 160px',
-            minHeight: '44px',
-            padding: '0 12px',
-            borderRadius: 'var(--radius-control)',
-            border: `1px solid ${colors.borderStrong}`,
-            backgroundColor: colors.surface,
-            color: colors.text,
-            fontSize: 'var(--fs-3)',
-          }}
-        />
+      {/* Flygplats, riktning och sök ligger fast överst medan listan rullar (Nils 30 nov). Se .flight-sticky i globals.css. */}
+      <div className="flight-sticky" style={{ backgroundColor: colors.bg, marginBottom: '10px', paddingBottom: '10px' }}>
+        <div
+          role="group"
+          aria-label={t('Flygplats', 'Airport')}
+          className="chip-scroll"
+          style={{ display: 'flex', gap: '2px 18px', marginBottom: '8px', overflowX: 'auto', paddingBottom: '2px' }}
+        >
+          {AIRPORTS.filter((a) => !a.more || a.iata === airport).map((a) => {
+            const active = a.iata === airport;
+            return (
+              <button
+                key={a.iata}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setAirport(a.iata)}
+                // Flygplatserna som text, vald med ett streck under: inga knappar som konkurrerar med listan.
+                style={{
+                  minHeight: '44px',
+                  padding: '0',
+                  border: 'none',
+                  borderRadius: 0,
+                  backgroundColor: 'transparent',
+                  color: active ? colors.text : colors.textDim,
+                  boxShadow: active ? `inset 0 -2px 0 ${colors.text}` : 'none',
+                  fontFamily: 'inherit',
+                  fontSize: 'var(--fs-3)',
+                  fontWeight: active ? 800 : 700,
+                  cursor: 'pointer',
+                  flexShrink: 0,
+                }}
+              >
+                {a.short}
+              </button>
+            );
+          })}
+        </div>
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px 8px', alignItems: 'center' }}>
+          <DirectionToggle direction={direction} onChange={setDirection} />
+          <input
+            spellCheck={false}
+            type="search"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder={t('Flightnummer, stad eller flygplats (t.ex. CPH)', 'Flight number, city or airport (e.g. CPH)')}
+            aria-label={t('Filtrera på flightnummer, stad, flygplats eller flygbolag', 'Filter by flight number, city, airport or airline')}
+            style={{
+              flex: '1 1 160px',
+              minHeight: '44px',
+              padding: '0 12px',
+              borderRadius: 'var(--radius-control)',
+              border: `1px solid ${colors.borderStrong}`,
+              backgroundColor: colors.surface,
+              color: colors.text,
+              fontSize: 'var(--fs-3)',
+            }}
+          />
+        </div>
+
       </div>
 
       {queues.length ? (

@@ -735,21 +735,6 @@ html {
   margin-top: auto;
 }
 
-/* Mobilen: sidhuvudet glider undan när man scrollar nedåt (components/Header.tsx). */
-@media (max-width: 600px) {
-  .site-header {
-    transition: transform 0.2s ease;
-  }
-  html[data-header-hidden] .site-header {
-    transform: translateY(-110%);
-  }
-}
-@media (max-width: 600px) and (prefers-reduced-motion: reduce) {
-  .site-header {
-    transition: none;
-  }
-}
-
 /* Kompakt sidhuvud på mobilen, så att tavlan kommer högre upp. */
 @media (max-width: 600px) {
   .site-header {
@@ -771,10 +756,22 @@ html {
     scroll-padding-top: 64px;
   }
   .site-header {
-    padding-top: 8px !important;
+    /* Under notchen/statusraden när appen körs från hemskärmen. */
+    padding-top: max(8px, env(safe-area-inset-top)) !important;
     padding-bottom: 4px !important;
     margin-bottom: 14px !important;
   }
+}
+
+/* Flyg: flygplatsraden, Avgångar/Ankomster och sök ligger fast överst medan listan rullar.
+   Lägger sig direkt under sidhuvudet, som också ligger fast. */
+.flight-sticky {
+  position: sticky;
+  top: var(--header-h, 0px);
+  z-index: 35;
+  padding-top: 4px;
+  box-shadow: 0 0 0 100vmax var(--c-bg);
+  clip-path: inset(0 -100vmax);
 }
 
 /* "Jag är ombord" som ett blad nerifrån. */
