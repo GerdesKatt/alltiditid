@@ -935,7 +935,7 @@ export default function DepartureBoard({
       ) : null}
       {stopId.startsWith('fit:') || stopId.startsWith('fil:') ? (
         <p style={{ fontSize: 'var(--fs-2)', color: colors.textDim, margin: '12px 0 0 0' }}>
-          {t('Tiderna är svensk tid. I Finland är klockan en timme mer. ', 'Times are Swedish time. Finland is one hour ahead. ')}
+          {t('Tiderna är svensk tid. I Finland och Estland är klockan en timme mer. ', 'Times are Swedish time. Finland and Estonia are one hour ahead. ')}
           <a
             href={stopId.startsWith('fit:') ? 'https://www.digitraffic.fi' : 'https://digitransit.fi'}
             target="_blank"
@@ -946,6 +946,13 @@ export default function DepartureBoard({
             {stopId.startsWith('fit:')
               ? t('Källa: Fintraffic / digitraffic.fi, licens CC 4.0 BY', 'Source: Fintraffic / digitraffic.fi, licence CC 4.0 BY')
               : t('Källa: Digitransit (HSL, Fintraffic m.fl.), licens CC 4.0 BY', 'Source: Digitransit (HSL, Fintraffic and others), licence CC 4.0 BY')}
+          </a>
+        </p>
+      ) : null}
+      {stopId.startsWith('de:') ? (
+        <p style={{ fontSize: 'var(--fs-2)', color: colors.textDim, margin: '12px 0 0 0' }}>
+          <a href="https://developers.deutschebahn.com" target="_blank" rel="noopener noreferrer" className="tap-44" style={{ color: colors.textDim }}>
+            {t('Källa: Deutsche Bahn (DB Timetables). Kolla spåret på stationen.', 'Source: Deutsche Bahn (DB Timetables). Check the track at the station.')}
           </a>
         </p>
       ) : null}

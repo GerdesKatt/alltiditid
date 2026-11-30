@@ -33,6 +33,9 @@ import { statsHtml } from '../../lib/statsPage.mjs';
 import { conditionAlong, parseRoadConditions } from '../../lib/roadCondition.mjs';
 import { messagesForStation, parseTrainMessages } from '../../lib/trainMessages.mjs';
 import { occupancyLevel } from '../../lib/occupancy.mjs';
+import { SMHI_WARNINGS, activeWarnings, warningsAt } from '../../lib/weatherWarnings.mjs';
+import { NOBIL_SEARCH, OVERPASS, PARK_RADIUS_M, overpassQuery, parseNobil, parseOverpass } from '../../lib/carPark.mjs';
+import { DB_TIMETABLES, DE_PREFIX, dbBoard, dbStationHits, evaOf } from '../../lib/germany.mjs';
 import { ENTUR_CLIENT, ENTUR_GEOCODER, ENTUR_JP, ENTUR_PREFIX, enturBoard, enturBoardQuery, enturHits, enturStopId } from '../../lib/entur.mjs';
 import {
   DIGITRAFFIC_RAIL,
@@ -3333,9 +3336,19 @@ async function handleBoard(url, keys, context) {
       }
     );
 
-  const grouped = groupDisruptions(departures, stopDisruptions);
   // Hållplatsens läge, för "Annat sätt härifrån" (Uber-upphämtning och lånecyklar).
   const coords = timed.find((d) => d._coords)?._coords || boards.find((b) => b.coords)?.coords || null;
+  // Vädervarningar från SMHI där hållplatsen ligger (gul, orange, röd). Får aldrig stoppa tavlan.
+  if (coords && !at) {
+    try {
+      for (const w of warningsAt(await fetchWeatherWarnings(context), coords.lat, coords.lon)) {
+        stopDisruptions.push({ text: w.text, lines: ['Väder'], from: 'SMHI', importance: 4 - w.level });
+      }
+    } catch {
+      // Tavlan utan vädervarningar.
+    }
+  }
+  const grouped = groupDisruptions(departures, stopDisruptions);
   // Tom realtid eller bara tidtabell överallt: ändras sällan, cacha längre.
   const timetableOnly = boards.every((b) => b.timetable);
 
@@ -4473,6 +4486,69 @@ async function handleFerryRoad(url, env, context) {
   );
 }
 
+/** SMHI:s vädervarningar som gäller snart, cachade tio minuter (en hämtning för hela landet). */
+async function fetchWeatherWarnings(context) {
+  return cachedRoadList(
+    'smhi-warnings-v1',
+    async () => {
+      try {
+        const res = await upstreamFetch(SMHI_WARNINGS, { signal: AbortSignal.timeout(6000) });
+        if (!res.ok) return null;
+        return activeWarnings(await res.json(), Date.now());
+      } catch {
+        return null;
+      }
+    },
+    context,
+    600
+  );
+}
+
+/** Pendlarparkeringar och laddplatser nära en station: OpenStreetMap, och NOBIL när nyckeln finns. Cachat sex timmar. */
+const PARKING_CALLS_PER_DAY = 1500;
+async function parkingNear(to, env, context) {
+  const lat = Math.round(to.lat * 1000) / 1000;
+  const lon = Math.round(to.lon * 1000) / 1000;
+  const cacheKey = new Request(`https://cache.alltiditid.se/parkering-v1/${lat},${lon}`);
+  const cached = await cacheGet(cacheKey);
+  if (cached) {
+    try {
+      return await cached.json();
+    } catch {
+      // Hämta om nedan
+    }
+  }
+  let result = { parking: [], chargers: [] };
+  if (await allowCall(env, 'overpass', PARKING_CALLS_PER_DAY)) {
+    try {
+      const res = await upstreamFetch(OVERPASS, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'alltiditid.se (parkering vid stationen)' },
+        body: `data=${encodeURIComponent(overpassQuery(lat, lon))}`,
+        signal: AbortSignal.timeout(8000),
+      });
+      if (res.ok) result = parseOverpass(await res.json(), to.lat, to.lon);
+    } catch {
+      // Utan parkeringar
+    }
+  }
+  const nobilKey = env && env.NOBIL_KEY;
+  if (nobilKey && (await allowCall(env, 'nobil', PARKING_CALLS_PER_DAY))) {
+    try {
+      const q = `apikey=${encodeURIComponent(nobilKey)}&apiversion=3&action=search&type=near&lat=${lat}&long=${lon}&distance=${PARK_RADIUS_M}&limit=10&format=json`;
+      const res = await upstreamFetch(`${NOBIL_SEARCH}?${q}`, { signal: AbortSignal.timeout(8000) });
+      if (res.ok) {
+        const chargers = parseNobil(await res.json(), to.lat, to.lon);
+        if (chargers.length) result = { ...result, chargers, chargersFrom: 'nobil' };
+      }
+    } catch {
+      // OpenStreetMap räcker
+    }
+  }
+  await cachePut(cacheKey, new Response(JSON.stringify(result), { headers: { 'Cache-Control': 'max-age=21600' } }), context);
+  return result;
+}
+
 /** Vägen från Geoapify (minuter, km och en glesad linje), cachad tio minuter per avrundad sträcka. */
 async function driveRoute(from, to, env, context) {
   const cacheKey = new Request(`https://cache.alltiditid.se/drive-v2/${from.lat},${from.lon}/${to.lat},${to.lon}`);
@@ -4566,6 +4642,12 @@ async function handleDrive(request, env, context) {
     condition = conditionAlong(line, conditions);
     checkedAt = stockholmClock(Date.now());
   }
+  let near = { parking: [], chargers: [] };
+  try {
+    near = await parkingNear(to, env, context);
+  } catch {
+    // Körtiden utan parkering
+  }
   return jsonResponse(
     {
       minutes: route.minutes,
@@ -4574,6 +4656,8 @@ async function handleDrive(request, env, context) {
       delayMin: delay ? delay.minutes : null,
       events,
       ...(condition ? { roadCondition: condition } : {}),
+      ...(near.parking.length ? { parking: near.parking } : {}),
+      ...(near.chargers.length ? { chargers: near.chargers, ...(near.chargersFrom ? { chargersFrom: near.chargersFrom } : {}) } : {}),
       checkedAt,
     },
     200,
@@ -4591,10 +4675,12 @@ const NORDIC_STALE_SECONDS = 6 * 60 * 60;
 const NORDIC_SEARCH_TIMEOUT_MS = 2500;
 /** Digitransit är gratis men har kvoter: högst så här många anrop per dygn från oss. */
 const DIGITRANSIT_CALLS_PER_DAY = 5000;
+/** DB Timetables gratisnivå: högst 60 anrop i minuten. Vi håller oss långt under per dygn. */
+const DB_CALLS_PER_DAY = 8000;
 
 function isNordicStop(stopId) {
   const id = String(stopId || '');
-  return id.startsWith(ENTUR_PREFIX) || id.startsWith(FI_TRAIN_PREFIX) || id.startsWith(FI_LOCAL_PREFIX);
+  return id.startsWith(ENTUR_PREFIX) || id.startsWith(FI_TRAIN_PREFIX) || id.startsWith(FI_LOCAL_PREFIX) || id.startsWith(DE_PREFIX);
 }
 
 async function enturPost(url, body) {
@@ -4659,7 +4745,17 @@ async function nordicHits(q, context) {
     );
     return res.ok ? digitransitHits(await res.json(), query, 2) : [];
   })().catch(() => []);
-  return (await Promise.all([norway, rail, local])).flat();
+  const germany = (async () => {
+    const id = env && env.DB_CLIENT_ID;
+    const key = env && env.DB_API_KEY;
+    if (!id || !key || query.length < 4 || !(await allowCall(env, 'db-timetables', DB_CALLS_PER_DAY))) return [];
+    const res = await upstreamFetch(`${DB_TIMETABLES}/station/${encodeURIComponent(query)}`, {
+      headers: { 'DB-Client-Id': id, 'DB-Api-Key': key, Accept: 'application/xml' },
+      signal: timeout(),
+    });
+    return res.ok ? dbStationHits(await res.text(), query, 2) : [];
+  })().catch(() => []);
+  return (await Promise.all([norway, rail, local, germany])).flat();
 }
 
 /** GET action=board för en norsk eller finsk hållplats. */
@@ -4703,6 +4799,26 @@ async function handleNordicBoard(url, env, context) {
         if (!res.ok) throw new Error(String(res.status));
         const byCode = Object.fromEntries(stations.map((st) => [st.code, st]));
         body = { departures: vrBoard(await res.json(), code, direction, nowLocal, swedishDateTime, byCode), source: 'digitraffic' };
+      } else if (stopId.startsWith(DE_PREFIX)) {
+        const eva = evaOf(stopId);
+        if (!eva) return jsonResponse({ error: 'Okänd station.' }, 400);
+        const id = env && env.DB_CLIENT_ID;
+        const key = env && env.DB_API_KEY;
+        if (!id || !key) return jsonResponse({ error: 'Tågen i Tyskland är inte påslagna än.' }, 503);
+        if (!(await allowCall(env, 'db-timetables', DB_CALLS_PER_DAY))) return staleOr(staleKey, { error: 'Tiderna uppdateras igen senare.' }, 503);
+        const headers = { 'DB-Client-Id': id, 'DB-Api-Key': key, Accept: 'application/xml' };
+        // Planen per timme (denna och nästa, tysk tid = svensk tid) och ändringarna i realtid.
+        const hours = [0, 60].map((m) => {
+          const local = swedishDateTime(new Date(Date.now() + m * 60000).toISOString());
+          return `${local.slice(2, 4)}${local.slice(5, 7)}${local.slice(8, 10)}/${local.slice(11, 13)}`;
+        });
+        const get = async (path) => {
+          const res = await upstreamFetch(`${DB_TIMETABLES}${path}`, { headers, signal: AbortSignal.timeout(8000) });
+          return res.ok ? res.text() : '';
+        };
+        const [p1, p2, changes] = await Promise.all([get(`/plan/${eva}/${hours[0]}`), get(`/plan/${eva}/${hours[1]}`), get(`/fchg/${eva}`)]);
+        if (!p1 && !p2) throw new Error('db');
+        body = { departures: dbBoard([p1, p2], changes, direction, nowLocal), source: 'db' };
       } else {
         const stop = localStop(stopId);
         if (!stop) return jsonResponse({ error: 'Okänd hållplats.' }, 400);

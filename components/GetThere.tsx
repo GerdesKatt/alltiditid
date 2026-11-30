@@ -13,9 +13,10 @@ import { stationByName } from '../lib/carInstead.mjs';
 import { PICKUP_MARGIN, clock, earlierNotice, leaveByMs, leaveStage, steadyNext, type Steady } from '../lib/leaveBy.mjs';
 import { eventText, type RoadEvent } from '../lib/roadEventText';
 import { conditionText, type RoadCondition } from '../lib/roadConditionText';
+import CarParkInfo, { type ChargerSpot, type ParkingSpot } from './CarParkInfo';
 
 type Point = { lat: number; lon: number };
-export type CarDrive = { minutes: number; delayMin: number | null; events: RoadEvent[]; roadCondition?: RoadCondition | null; checkedAt: string | null };
+export type CarDrive = { minutes: number; delayMin: number | null; events: RoadEvent[]; roadCondition?: RoadCondition | null; parking?: ParkingSpot[]; chargers?: ChargerSpot[]; chargersFrom?: string; checkedAt: string | null };
 
 const DRIVE_REFRESH_MS = 3 * 60_000;
 const shortStation = (name: string) => name.replace(/\bCentralstation\b/, 'C');
@@ -172,6 +173,9 @@ export function useCarLeave(planned: PlannedTrip, liveDep: string, now: number) 
           delayMin: Number.isFinite(d.delayMin) ? d.delayMin : null,
           events: Array.isArray(d.events) ? d.events : [],
           roadCondition: d.roadCondition && Number.isFinite(d.roadCondition.code) ? d.roadCondition : null,
+          parking: Array.isArray(d.parking) ? d.parking : [],
+          chargers: Array.isArray(d.chargers) ? d.chargers : [],
+          chargersFrom: typeof d.chargersFrom === 'string' ? d.chargersFrom : undefined,
           checkedAt: typeof d.checkedAt === 'string' ? d.checkedAt : null,
         });
       } catch {
@@ -265,6 +269,7 @@ export function CarDetails({
                 : t(`Inga olyckor eller hinder på vägen enligt Trafikverket · ${d.checkedAt}`, `No accidents or obstructions on the way, says the Swedish Transport Administration · ${d.checkedAt}`)}
             </p>
           ) : null}
+          <CarParkInfo parking={d.parking} chargers={d.chargers} chargersFrom={d.chargersFrom} />
         </>
       )}
       {car.earlier !== null ? (
