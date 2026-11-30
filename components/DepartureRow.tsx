@@ -7,6 +7,7 @@ import { badgeLook, colors, fonts } from './styles';
 import { COUNTDOWN_MAX_MIN, lineBadge, operatorShort, parseLocal, isAlarmDelay, rowLineName, shownDeviation, splitProduct } from '../lib/lineFormat';
 import { lineLabel, trackLabel, useLang } from '../lib/i18n';
 import { trackText } from '../lib/lineNames.mjs';
+import { occupancyText } from '../lib/occupancy.mjs';
 import { platformMinutes, walkVerdict } from '../lib/walk.mjs';
 import { sameAsBoard } from '../lib/nextPick.mjs';
 import { doorRange } from '../lib/punctuality.mjs';
@@ -246,6 +247,7 @@ export default function DepartureRow({
     walkText ? `${t('gångtid', 'walking')}: ${walkText}` : unreachable ? t('hinner inte med gångtiden', 'too soon with your walk') : '',
     transferNote ? `${t('ditt byte', 'your connection')}: ${transferNote.text}` : '',
     usuallyLate,
+    item.occupancy ? occupancyText(item.occupancy, lang) : '',
   ]
     .filter(Boolean)
     .join(', ');
@@ -395,6 +397,12 @@ export default function DepartureRow({
           {usuallyLate && !deviation ? (
             // Tyst rad i sten under undertexten: kan jag lita på tiden? (Vägen till 10, idé 12)
             <span style={{ display: 'block', marginTop: '2px', fontSize: 'var(--fs-1)', color: colors.textDim }}>{usuallyLate}</span>
+          ) : null}
+          {item.occupancy && !isCancelled ? (
+            // Trängsel ombord just nu, tyst i sten; fullt i fet stil (GTFS Realtime, några län).
+            <span style={{ display: 'block', marginTop: '2px', fontSize: 'var(--fs-1)', color: colors.textDim, fontWeight: item.occupancy === 'full' ? 700 : 400 }}>
+              {occupancyText(item.occupancy, lang)}
+            </span>
           ) : null}
           {deviation ? (
             // Avvikelsen är skälet att titta: egen rad, högst två, aldrig avklippt efter ett ord.

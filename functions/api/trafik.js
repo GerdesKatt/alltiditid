@@ -30,6 +30,9 @@ import { MAX_DRIVE_KM, crowKm, parseOsrmRoute, parseRoute, roundPoint } from '..
 import { CAMERA_MAX_M, FERRY_EVENT_M, WEATHER_MAX_M, ferryRouteLines, nearestTo, parseCameras, parseWeather, routeForHarbor } from '../../lib/ferryRoad.mjs';
 import { delayAlong, eventsAlong, parseSituations, parseTravelTimes, routeLine, thinLine } from '../../lib/roadEvents.mjs';
 import { statsHtml } from '../../lib/statsPage.mjs';
+import { conditionAlong, parseRoadConditions } from '../../lib/roadCondition.mjs';
+import { messagesForStation, parseTrainMessages } from '../../lib/trainMessages.mjs';
+import { occupancyLevel } from '../../lib/occupancy.mjs';
 
 function parseTimeToMinutes(timeStr) {
   if (!timeStr || typeof timeStr !== 'string') return null;
@@ -731,12 +734,16 @@ async function handleStatus(keys, context) {
 }
 
 /** Bronskvoten är 30 000 anrop i månaden: högst så här många per dygn, sedan räknas läget ur tiderna. */
-const GTFS_RT_DAILY_LIMIT = 900;
+const GTFS_RT_DAILY_LIMIT = 800;
+/** Tavlans egen del av kvoten, för trängsel ombord. 800 + 150 per dygn ryms i bronsnivån. Höj på Silver. */
+const GTFS_RT_BOARD_LIMIT = 150;
+/** Högst så många operatörer per tavla hämtar trängsel. */
+const OCCUPANCY_MAX_OPERATORS = 2;
 /** Så länge gäller en hämtad lista med positioner. Ett anrop per operatör och period, bara när någon tittar. */
 const GTFS_RT_CACHE_SECONDS = 90;
 
 /** Alla fordons positioner hos en operatör: { tur-id: [lat, lon, tid] }. Tomt om något går fel. */
-async function operatorPositions(key, operator, context) {
+async function operatorPositions(key, operator, context, budget = null) {
   const cacheKey = new Request(`https://cache.alltiditid.se/gtfs-rt/${operator}/positioner-v1`);
   const cached = await cacheGet(cacheKey);
   if (cached) {
@@ -746,7 +753,12 @@ async function operatorPositions(key, operator, context) {
       // Hämta om nedan
     }
   }
-  if (!(await allowCall(context && context.env, 'gtfsrt', GTFS_RT_DAILY_LIMIT))) return {};
+  // Från tavlan (budget satt): bara operatörer som skickar trängsel, och inom en egen, mindre dygnsgräns.
+  const noOccKey = new Request(`https://cache.alltiditid.se/gtfs-rt/${operator}/utan-trangsel-v1`);
+  if (budget) {
+    if (await cacheGet(noOccKey)) return {};
+    if (!(await allowCall(context && context.env, budget.name, budget.limit))) return {};
+  } else if (!(await allowCall(context && context.env, 'gtfsrt', GTFS_RT_DAILY_LIMIT))) return {};
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 6000);
   let positions = {};
@@ -767,6 +779,11 @@ async function operatorPositions(key, operator, context) {
     new Response(JSON.stringify(positions), { headers: { 'Cache-Control': `max-age=${GTFS_RT_CACHE_SECONDS}` } }),
     context
   );
+  // Skickar operatören ingen trängsel hämtar tavlan inte dess positioner på sex timmar.
+  const ids = Object.keys(positions);
+  if (ids.length > 0 && !ids.some((id) => positions[id].length > 3)) {
+    await cachePut(noOccKey, new Response('1', { headers: { 'Cache-Control': 'max-age=21600' } }), context);
+  }
   return positions;
 }
 
@@ -815,9 +832,10 @@ async function handleTrip(url, keys, context) {
     if (keys.gtfsRt && operator && underway) {
       const positions = await operatorPositions(keys.gtfsRt, operator, context);
       const fix = positions[id];
+      if (fix && occupancyLevel(fix[3])) located = { ...located, occupancy: occupancyLevel(fix[3]) };
       if (fix) {
         located = applyGps(
-          journey,
+          located,
           locateOnRoute(journey.stops, fix[0], fix[1]),
           { lat: fix[0], lon: fix[1], at: fix[2] },
           Math.floor(Date.now() / 1000)
@@ -3199,6 +3217,26 @@ async function handleBoard(url, keys, context) {
     );
   }
 
+  // Störningar på järnvägen vid stationen (signalfel, banarbeten), från Trafikverket. Får aldrig stoppa tavlan.
+  if (keys.trafikverket && trainsByStation.size > 0 && (mode === 'all' || mode === 'train' || mode === 'commuter')) {
+    try {
+      const [stations, messages] = await Promise.all([
+        fetchTrafikverketStations(keys.trafikverket, context),
+        fetchTrainMessages(keys.trafikverket, context),
+      ]);
+      const seenMsg = new Set();
+      for (const station of trainsByStation.keys()) {
+        for (const m of messagesForStation(messages, findLocationSignature(stations, station))) {
+          if (seenMsg.has(m.id)) continue;
+          seenMsg.add(m.id);
+          stopDisruptions.push({ text: m.text, lines: ['Tåg'], from: 'Trafikverket', importance: 3 });
+        }
+      }
+    } catch {
+      // Tavlan utan järnvägsstörningar.
+    }
+  }
+
   // Tåg som Trafiklab saknar (stående tåg, tåg mer än en timme fram), från Trafikverket.
   if (keys.trafikverket && (mode === 'all' || mode === 'train')) {
     const known = all.flatMap((d) => (d._trainCandidates || []).map((n) => String(n || '').trim()));
@@ -3230,6 +3268,28 @@ async function handleBoard(url, keys, context) {
         String(a.expectedAt || a._scheduledLocal || '').localeCompare(String(b.expectedAt || b._scheduledLocal || '')) ||
         String(a._scheduledLocal || '').localeCompare(String(b._scheduledLocal || ''))
     );
+
+  // Trängsel ombord, för operatörer som skickar den i GTFS Realtime. Får aldrig stoppa tavlan.
+  if (keys.gtfsRt && direction === 'departures') {
+    try {
+      const ops = Array.from(
+        new Set(timed.filter((d) => d.tripId && d.status !== 'cancelled').map((d) => gtfsOperator({ name: d._agency })).filter(Boolean))
+      ).slice(0, OCCUPANCY_MAX_OPERATORS);
+      const byOp = new Map(
+        await Promise.all(
+          ops.map(async (op) => [op, await operatorPositions(keys.gtfsRt, op, context, { name: 'gtfsrt-tavla', limit: GTFS_RT_BOARD_LIMIT })])
+        )
+      );
+      for (const d of timed) {
+        if (!d.tripId) continue;
+        const fix = byOp.get(gtfsOperator({ name: d._agency }))?.[d.tripId];
+        const level = fix ? occupancyLevel(fix[3]) : '';
+        if (level) d.occupancy = level;
+      }
+    } catch {
+      // Tavlan utan trängsel.
+    }
+  }
 
   // Förseningshistorik (lib/history.mjs): turer som går nu sparas i D1, efter svaret.
   const db = context && context.env ? context.env.HISTORY : null;
@@ -4334,6 +4394,40 @@ async function fetchRoadWeather(key, context) {
   );
 }
 
+/** Besvärligt väglag (kod 2–4) i hela landet, Trafikverket RoadCondition, cachat fem minuter. */
+async function fetchRoadConditions(key, context) {
+  if (!key) return [];
+  return cachedRoadList(
+    'roadcondition-v1',
+    async () => {
+      const filter = '<FILTER><AND><GT name="ConditionCode" value="1" /><EQ name="Deleted" value="false" /></AND></FILTER>';
+      const list =
+        (await trafikverketList(key, 'RoadCondition', `<QUERY objecttype="RoadCondition" schemaversion="1.2" limit="10000">${filter}</QUERY>`)) ||
+        (await trafikverketList(key, 'RoadCondition', `<QUERY objecttype="RoadCondition" schemaversion="1.1" limit="10000">${filter}</QUERY>`));
+      return list ? parseRoadConditions(list, Date.now()) : null;
+    },
+    context,
+    300
+  );
+}
+
+/** Störningar på järnvägen i hela landet (Trafikverket TrainMessage), cachade två minuter. */
+async function fetchTrainMessages(key, context) {
+  if (!key) return [];
+  return cachedRoadList(
+    'trainmessage-v1',
+    async () => {
+      const filter = '<FILTER><EQ name="Deleted" value="false" /></FILTER>';
+      for (const version of ['1.7', '1.6']) {
+        const list = await trafikverketList(key, 'TrainMessage', `<QUERY objecttype="TrainMessage" schemaversion="${version}" limit="2000">${filter}</QUERY>`);
+        if (list) return parseTrainMessages(list, Date.now());
+      }
+      return null;
+    },
+    context
+  );
+}
+
 /**
  * GET action=ferryroad&harbor=<id>: kamerabild, vägväder och störningar vid ett färjeläge.
  * Allt kommer ur listor för hela landet, så antalet anrop beror inte på antalet användare.
@@ -4444,10 +4538,16 @@ async function handleDrive(request, env, context) {
   let events = [];
   let delay = null;
   let checkedAt = null;
+  let condition = null;
   if (tvKey && line.length > 1) {
-    const [roadEvents, travelTimes] = await Promise.all([fetchRoadEvents(tvKey, context), fetchTravelTimes(tvKey, context)]);
+    const [roadEvents, travelTimes, conditions] = await Promise.all([
+      fetchRoadEvents(tvKey, context),
+      fetchTravelTimes(tvKey, context),
+      fetchRoadConditions(tvKey, context),
+    ]);
     events = eventsAlong(line, roadEvents);
     delay = delayAlong(line, travelTimes);
+    condition = conditionAlong(line, conditions);
     checkedAt = stockholmClock(Date.now());
   }
   return jsonResponse(
@@ -4457,6 +4557,7 @@ async function handleDrive(request, env, context) {
       traffic: delay !== null,
       delayMin: delay ? delay.minutes : null,
       events,
+      ...(condition ? { roadCondition: condition } : {}),
       checkedAt,
     },
     200,
