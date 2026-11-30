@@ -33,6 +33,22 @@ import { statsHtml } from '../../lib/statsPage.mjs';
 import { conditionAlong, parseRoadConditions } from '../../lib/roadCondition.mjs';
 import { messagesForStation, parseTrainMessages } from '../../lib/trainMessages.mjs';
 import { occupancyLevel } from '../../lib/occupancy.mjs';
+import { ENTUR_CLIENT, ENTUR_GEOCODER, ENTUR_JP, ENTUR_PREFIX, enturBoard, enturBoardQuery, enturHits, enturStopId } from '../../lib/entur.mjs';
+import {
+  DIGITRAFFIC_RAIL,
+  DIGITRANSIT_GEOCODING,
+  DIGITRANSIT_ROUTING,
+  FI_LOCAL_PREFIX,
+  FI_TRAIN_PREFIX,
+  digitransitBoard,
+  digitransitHits,
+  digitransitQuery,
+  localStop,
+  parseRailStations,
+  railCode,
+  searchRailStations,
+  vrBoard,
+} from '../../lib/finland.mjs';
 
 function parseTimeToMinutes(timeStr) {
   if (!timeStr || typeof timeStr !== 'string') return null;
