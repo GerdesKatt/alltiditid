@@ -13,6 +13,7 @@ import { airportByIata } from '../lib/flights.mjs';
 import { AIRPORT_PICKUP, exitMinutes, readFlightLink } from '../lib/pickupSpots.mjs';
 import { eventText, type RoadEvent } from '../lib/roadEventText';
 import { conditionText, type RoadCondition } from '../lib/roadConditionText';
+import CarParkInfo, { type ChargerSpot, type ParkingSpot } from './CarParkInfo';
 import { PICKUP_MARGIN, clock, earlierNotice, leaveByMs, leaveStage, steadyNext, type Steady } from '../lib/leaveBy.mjs';
 
 type Part = { scheduled: string; estimated?: string; actual?: string; delay: number };
@@ -20,7 +21,7 @@ type Stop = { name: string; signature?: string; arrival?: Part; departure?: Part
 type Journey = { number: string; date: string; product?: string; operator?: string; position?: string; stops: Stop[] };
 type Point = { lat: number; lon: number };
 type Place = { name: string; detail?: string; lat?: number; lon?: number };
-type Drive = { minutes: number; km: number | null; delayMin: number | null; events: RoadEvent[]; roadCondition?: RoadCondition | null; checkedAt: string | null };
+type Drive = { minutes: number; km: number | null; delayMin: number | null; events: RoadEvent[]; roadCondition?: RoadCondition | null; parking?: ParkingSpot[]; chargers?: ChargerSpot[]; chargersFrom?: string; checkedAt: string | null };
 
 
 const TRAIN_REFRESH_MS = 60_000;
@@ -196,6 +197,9 @@ export default function PickupPage() {
           delayMin: Number.isFinite(data.delayMin) ? data.delayMin : null,
           events: Array.isArray(data.events) ? data.events : [],
           roadCondition: data.roadCondition && Number.isFinite(data.roadCondition.code) ? data.roadCondition : null,
+          parking: Array.isArray(data.parking) ? data.parking : [],
+          chargers: Array.isArray(data.chargers) ? data.chargers : [],
+          chargersFrom: typeof data.chargersFrom === 'string' ? data.chargersFrom : undefined,
           checkedAt: typeof data.checkedAt === 'string' ? data.checkedAt : null,
         });
         setDriveError('');
@@ -477,6 +481,7 @@ export default function PickupPage() {
                     )}
               </p>
             ) : null}
+            <CarParkInfo parking={drive.parking} chargers={drive.chargers} chargersFrom={drive.chargersFrom} />
             {earlier !== null ? (
               <p style={{ margin: '8px 0 0', color: colors.amber, fontWeight: 700 }}>
                 {t(`Tidigare än nyss, var ${clock(earlier)}.`, `Earlier than before, was ${clock(earlier)}.`)}

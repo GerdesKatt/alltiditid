@@ -7,7 +7,7 @@ import { lineLabel, useLang } from '../lib/i18n';
 import { badgeLook, colors, fonts } from './styles';
 
 const REFRESH_MS = 30_000;
-const VALID_ID = /^(?:\d{6,12}(,\d{6,12}){0,3}|(?:no|fit|fil):[\w:.-]{2,60})$/;
+const VALID_ID = /^(?:\d{6,12}(,\d{6,12}){0,3}|(?:no|fit|fil|de):[\w:.-]{2,60})$/;
 
 /** Antal rader: ?rader=5 (3–15), annars 8. */
 function rowCount(raw: string | null): number {

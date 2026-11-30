@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { StarIcon } from './Icon';
 import { track } from '../lib/track';
 import { occupancyText } from '../lib/occupancy.mjs';
+import VehicleMap from './VehicleMap';
 import { buildArrivalMessage, pickupLink } from '../lib/arrivalMessage.mjs';
 import { colors, fonts } from './styles';
 import { arrivalAt, loadByte, storeByte, verdict } from '../lib/byte';
@@ -23,6 +24,9 @@ type Stop = {
   cancelled?: boolean;
   deviation?: string[];
   passed?: boolean;
+  /** Hållplatsens läge (turer), för kartan. */
+  lat?: number;
+  lon?: number;
 };
 type Journey = {
   number: string;
@@ -551,6 +555,7 @@ export default function TrainSheet({
                   {occupancyText(journey.occupancy, lang)}
                 </span>
               ) : null}
+          {journey.gps && !journey.stops.every((st) => st.passed) ? <VehicleMap stops={journey.stops} gps={journey.gps} /> : null}
             </p>
           ) : null}
           {saved ? (

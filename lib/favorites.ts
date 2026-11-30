@@ -9,7 +9,7 @@ const STORAGE_KEY = 'alltiditid:favoriter';
 export const MAX_FAVORITES = 8;
 
 function isValidId(id: string): boolean {
-  return /^(?:\d{6,12}(,\d{6,12}){0,3}|(?:no|fit|fil):[\w:.-]{2,60})$/.test(id);
+  return /^(?:\d{6,12}(,\d{6,12}){0,3}|(?:no|fit|fil|de):[\w:.-]{2,60})$/.test(id);
 }
 
 export function loadFavorites(): StopOption[] {
