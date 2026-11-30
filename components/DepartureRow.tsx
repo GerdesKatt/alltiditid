@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import type { BoardDirection, Departure } from '../lib/types';
-import { COMPENSATION_DELAY_MIN } from '../lib/byte';
+import { compensationThreshold, isLongRoute } from '../lib/compensationRule.mjs';
 import { compensationLink } from '../lib/compensation';
 import Icon from './Icon';
 import { badgeLook, colors, fonts } from './styles';
@@ -193,8 +193,10 @@ export default function DepartureRow({
   // "Ny tid saknas" betyder bara något för ett tåg som står kvar, och där säger tidskolumnen det redan.
   const deviation = shownDeviation(item);
   const doors = deviation ? doorRange(deviation) : null;
+  // Snabbtåg och nattåg går längre än 150 km: där börjar ersättningen först vid 60 min (EU-förordningen).
   const compensation =
-    isCancelled || (isDelayed && (item.delayMinutes || 0) >= COMPENSATION_DELAY_MIN);
+    isCancelled ||
+    (isDelayed && (item.delayMinutes || 0) >= compensationThreshold(isLongRoute({ product: item.line, operator: item.operator })));
 
   // Tidtabellstider: grå siffra och ordet "tidtabell" under, inget tilde.
   // Ett tåg som står kvar har ingen nedräkning: ordinarie tid under alla filter (inte "Nu" under Alla

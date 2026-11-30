@@ -79,8 +79,7 @@ export function verdict(c: Pick<Connection, 'status' | 'margin'>, transfer: numb
   return { text: `${t('Hinner', 'OK')} · ${c.margin} min`, tone: 'ok' };
 }
 
-/** Från så här många minuters försening vid ankomst kan man ha rätt till ersättning. */
-export const COMPENSATION_DELAY_MIN = 20;
+// Gränserna för förseningsersättning finns i lib/compensationRule.mjs (20 min under 150 km, 60 min över).
 
 /** Marginalen för det sparade bytet, delad från Mitt tåg-kortet till tavlan (Vägen till 10, idé 18). */
 export type ByteMargin = {

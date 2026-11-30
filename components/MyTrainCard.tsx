@@ -1,17 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import type { MyTrain } from '../lib/myTrain';
-import { arrivalAt, BYTE_EVENT, COMPENSATION_DELAY_MIN, loadByte, publishByteMargin, storeByte, verdict } from '../lib/byte';
+import { arrivalAt, BYTE_EVENT, loadByte, publishByteMargin, storeByte, verdict } from '../lib/byte';
 import { recordArrival, recordArrivalWeek } from '../lib/receipts';
 import type { Connection, SavedByte } from '../lib/byte';
 import { colors, fonts } from './styles';
 import { compensationLink } from '../lib/compensation';
+import { compensationShare, isLongRoute, routeKm } from '../lib/compensationRule.mjs';
 import { buildArrivalMessage, pickupLink } from '../lib/arrivalMessage.mjs';
 import { track } from '../lib/track';
 import TellFriend from './TellFriend';
 import { lineLabel, trackLabel, trainPosition, useLang } from '../lib/i18n';
 
 type Part = { scheduled: string; estimated?: string; actual?: string; delay: number };
-type Stop = { name: string; signature?: string; arrival?: Part; departure?: Part; passed?: boolean; cancelled?: boolean };
+type Stop = { name: string; signature?: string; lat?: number; lon?: number; arrival?: Part; departure?: Part; passed?: boolean; cancelled?: boolean };
 type Journey = { number: string; date?: string; product: string; operator?: string; to?: string; position?: string; stops: Stop[] };
 
 const smallButton: React.CSSProperties = {
@@ -127,10 +128,13 @@ export default function MyTrainCard({
   const v = savedConn ? verdict(savedConn, transfer, lang) : null;
   const verdictColor = !v ? colors.textDim : v.tone === 'miss' ? colors.cancelledText : v.tone === 'tight' ? colors.amber : colors.okText;
 
-  // Ersättning: tåget har kommit fram (eller passerat) dit man skulle, minst 20 min sent.
+  // Ersättning: tågets hela sträcka avgör regeln. Under 150 km från 20 min (svensk lag),
+  // 150 km eller mer från 60 min (EU-förordningen), så att ingen på ett långt tåg lovas pengar för 25 min.
   const arrived = Boolean(arr?.actual) || Boolean(target?.passed);
   const lateBy = arr?.delay || 0;
-  const compensation = lateBy >= COMPENSATION_DELAY_MIN;
+  const longRoute = isLongRoute({ km: routeKm(journey?.stops || []), product: journey?.product, operator: journey?.operator });
+  const share = compensationShare(lateBy, longRoute);
+  const compensation = share > 0;
   // Bolagets egen ansökan, när vi vet vilket bolag som kör tåget.
   const claim = compensationLink(journey?.operator, journey?.product);
 
@@ -336,13 +340,15 @@ export default function MyTrainCard({
               : t(`Väntas bli ${lateBy} min sent till ${target?.name}`, `Expected ${lateBy} min late to ${target?.name}`)}
           </strong>
           {t(
-            `Vid minst ${COMPENSATION_DELAY_MIN} minuters försening kan du ha rätt till ersättning.`,
-            `With a delay of at least ${COMPENSATION_DELAY_MIN} minutes you may be entitled to compensation.`
+            // Aldrig ett löfte: periodkort ger mindre, och vid t.ex. oväder kan bolaget säga nej.
+            `Du kan ha rätt till ${share} % av biljettpriset, mindre med periodkort. Bolaget avgör.`,
+            `You may be entitled to ${share}% of the fare, less with a season ticket. The operator decides.`
           )}{' '}
           <a
             href={claim.url}
             target="_blank"
             rel="noopener noreferrer"
+            onClick={() => track('funktion', 0, 'ersattning_sok')}
             style={{ fontWeight: 700, color: colors.delayedText }}
           >
             {claim.name ? t(`Så söker du hos ${claim.name}`, `How to claim from ${claim.name}`) : t('Så ansöker du', 'How to claim (in Swedish)')}
