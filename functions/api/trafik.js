@@ -1,3 +1,4 @@
+import { flightCacheSeconds } from '../../lib/flightRefresh.mjs';
 import { saysSomething } from '../../lib/disruptionText.mjs';
 import { historyRows, saveHistory } from '../../lib/history.mjs';
 import { airportByIata, datesToFetch, flightBoard, normalizeFlight, pick as pickField, waitTimes } from '../../lib/flights.mjs';
@@ -3378,12 +3379,12 @@ async function handleBoard(url, keys, context) {
 // (150 + 150 + 20) × 31 = 9 920 anrop per månad. De 20 är FlightInfo för kommande
 // dagar, så att prognosen över kötiderna kan räkna avgångarna per timme.
 //
-// Ett anrop ger hela dagen för en flygplats och riktning, svaret cachas i 10 minuter
+// Ett anrop ger hela dagen för en flygplats och riktning, svaret cachas 5–30 minuter
+// beroende på tid på dygnet (lib/flightRefresh.mjs)
 // (kötiderna i 5) och delas av alla besökare, och anropen räknas per dygn i D1.
 // Nås gränsen visas den senast hämtade tavlan.
 // ---------------------------------------------------------------------------
 
-const FLIGHT_CACHE_SECONDS = 600;
 const FLIGHT_STALE_SECONDS = 86400;
 const FLIGHT_CALLS_PER_DAY = 150;
 const WAIT_CACHE_SECONDS = 300;
@@ -3403,6 +3404,25 @@ const WAIT_FALLBACK_MINUTES = 45;
 const SWEDAVIA = 'https://api.swedavia.se';
 
 /** Räknar ett anrop och svarar om det ryms i dygnets gräns. Utan D1 tillåts det. */
+/** Hur ofta flygtavlan hämtas nu: tätare i rusning, glesare på natten (se lib/flightRefresh.mjs). */
+async function flightRefreshSeconds(env) {
+  const hour = Number(swedishDateTime(new Date().toISOString()).slice(11, 13));
+  let used = null;
+  try {
+    const row = env && env.HISTORY
+      ? await env.HISTORY.prepare('SELECT n FROM api_calls WHERE day = ?1 AND api = ?2')
+          .bind(new Date().toISOString().slice(0, 10), 'swedavia-flightinfo')
+          .first()
+      : null;
+    if (row) used = Number(row.n);
+  } catch {
+    used = null;
+  }
+  const now = new Date();
+  const dayFraction = (now.getUTCHours() * 60 + now.getUTCMinutes()) / 1440;
+  return flightCacheSeconds(Number.isFinite(hour) ? hour : 12, { used, limit: FLIGHT_CALLS_PER_DAY, dayFraction });
+}
+
 async function allowCall(env, api, limit) {
   const db = env && env.HISTORY;
   if (!db) return true;
@@ -3681,7 +3701,7 @@ async function handleFlights(url, env, context) {
     source: 'swedavia',
     updatedAt: new Date().toISOString(),
   };
-  const response = jsonResponse(body, 200, { 'Cache-Control': `public, max-age=${FLIGHT_CACHE_SECONDS}` });
+  const response = jsonResponse(body, 200, { 'Cache-Control': `public, max-age=${await flightRefreshSeconds(env)}` });
   await cachePut(freshKey, response.clone(), context);
   await cachePut(
     staleKey,
