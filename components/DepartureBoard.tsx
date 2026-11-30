@@ -923,6 +923,32 @@ export default function DepartureBoard({
       )}
       {departures.length === 0 && mode === 'all' ? fallback : null}
 
+      {stopId.startsWith('no:') ? (
+        <p style={{ fontSize: 'var(--fs-2)', color: colors.textDim, margin: '12px 0 0 0' }}>
+          <a href="https://developer.entur.no" target="_blank" rel="noopener noreferrer" className="tap-44" style={{ color: colors.textDim }}>
+            {t(
+              'Norge: Inneholder data under Norsk lisens for offentlige data (NLOD) tilgjengeliggjort av Entur AS.',
+              'Norway: Contains data under the Norwegian licence for Open Government data (NLOD) made available by Entur AS.'
+            )}
+          </a>
+        </p>
+      ) : null}
+      {stopId.startsWith('fit:') || stopId.startsWith('fil:') ? (
+        <p style={{ fontSize: 'var(--fs-2)', color: colors.textDim, margin: '12px 0 0 0' }}>
+          {t('Tiderna är svensk tid. I Finland är klockan en timme mer. ', 'Times are Swedish time. Finland is one hour ahead. ')}
+          <a
+            href={stopId.startsWith('fit:') ? 'https://www.digitraffic.fi' : 'https://digitransit.fi'}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="tap-44"
+            style={{ color: colors.textDim }}
+          >
+            {stopId.startsWith('fit:')
+              ? t('Källa: Fintraffic / digitraffic.fi, licens CC 4.0 BY', 'Source: Fintraffic / digitraffic.fi, licence CC 4.0 BY')
+              : t('Källa: Digitransit (HSL, Fintraffic m.fl.), licens CC 4.0 BY', 'Source: Digitransit (HSL, Fintraffic and others), licence CC 4.0 BY')}
+          </a>
+        </p>
+      ) : null}
       {stopId.startsWith('uf:') ? (
         <p style={{ fontSize: 'var(--fs-2)', color: colors.textDim, margin: '12px 0 0 0' }}>
           {t(

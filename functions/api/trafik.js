@@ -1806,6 +1806,17 @@ async function handleSearch(url, keys, context) {
 }
 
 async function searchStops(q, keys, context) {
+  const swedish = searchSwedishStops(q, keys, context);
+  const nordic = nordicHits(q, context).catch(() => []);
+  const [res, extra] = await Promise.all([swedish, nordic]);
+  if (!extra.length || res.status !== 200) return res;
+  const body = await res.json().catch(() => null);
+  if (!body || !Array.isArray(body.stops)) return jsonResponse(body || { stops: [] }, res.status);
+  // Utlandets hållplatser efter de svenska, utan dubbletter.
+  return jsonResponse({ ...body, stops: [...body.stops, ...extra.filter((e) => !body.stops.some((s) => s.id === e.id))] });
+}
+
+async function searchSwedishStops(q, keys, context) {
 
   if (keys.realtime) {
     try {
@@ -4453,6 +4464,156 @@ async function handleDrive(request, env, context) {
   );
 }
 
+// ---------------------------------------------------------------------------
+// Norge (Entur) och Finland (Digitraffic för VR:s tåg, Digitransit för lokaltrafiken).
+// Allt i svensk tid, som resten av sidan. Inget av det får stoppa de svenska tavlorna.
+// ---------------------------------------------------------------------------
+
+const NORDIC_CACHE_SECONDS = 30;
+const NORDIC_STALE_SECONDS = 6 * 60 * 60;
+const NORDIC_SEARCH_TIMEOUT_MS = 2500;
+/** Digitransit är gratis men har kvoter: högst så här många anrop per dygn från oss. */
+const DIGITRANSIT_CALLS_PER_DAY = 5000;
+
+function isNordicStop(stopId) {
+  const id = String(stopId || '');
+  return id.startsWith(ENTUR_PREFIX) || id.startsWith(FI_TRAIN_PREFIX) || id.startsWith(FI_LOCAL_PREFIX);
+}
+
+async function enturPost(url, body) {
+  const res = await upstreamFetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'ET-Client-Name': ENTUR_CLIENT },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!res.ok) throw new Error(String(res.status));
+  return res.json();
+}
+
+/** VR:s stationer med persontrafik, cachade ett dygn. */
+async function fetchRailStations(context) {
+  const cacheKey = new Request('https://cache.alltiditid.se/digitraffic/rail-stations-v1');
+  const cached = await cacheGet(cacheKey);
+  if (cached) {
+    try {
+      return await cached.json();
+    } catch {
+      // Hämta om nedan
+    }
+  }
+  try {
+    const res = await upstreamFetch(`${DIGITRAFFIC_RAIL}/metadata/stations`, { headers: DIGITRAFFIC_HEADERS, signal: AbortSignal.timeout(8000) });
+    if (!res.ok) return [];
+    const stations = parseRailStations(await res.json());
+    if (stations.length) {
+      await cachePut(
+        cacheKey,
+        new Response(JSON.stringify(stations), { headers: { 'Cache-Control': `max-age=${STATION_LIST_CACHE_SECONDS}` } }),
+        context
+      );
+    }
+    return stations;
+  } catch {
+    return [];
+  }
+}
+
+/** Sökträffar i Norge och Finland. Svarar källan inte inom några sekunder blir det inga. */
+async function nordicHits(q, context) {
+  const query = String(q || '').trim();
+  if (query.length < 3) return [];
+  const env = context && context.env;
+  const timeout = () => AbortSignal.timeout(NORDIC_SEARCH_TIMEOUT_MS);
+  const norway = (async () => {
+    const res = await upstreamFetch(
+      `${ENTUR_GEOCODER}?q=${encodeURIComponent(query)}&layers=stopPlace&limit=6&lang=no`,
+      { headers: { 'ET-Client-Name': ENTUR_CLIENT }, signal: timeout() }
+    );
+    return res.ok ? enturHits(await res.json(), query, 2) : [];
+  })().catch(() => []);
+  const rail = fetchRailStations(context).then((st) => searchRailStations(st, query, 2)).catch(() => []);
+  const local = (async () => {
+    const key = env && env.DIGITRANSIT_KEY;
+    if (!key || !(await allowCall(env, 'digitransit', DIGITRANSIT_CALLS_PER_DAY))) return [];
+    const res = await upstreamFetch(
+      `${DIGITRANSIT_GEOCODING}?text=${encodeURIComponent(query)}&layers=station,stop&size=6&lang=sv`,
+      { headers: { 'digitransit-subscription-key': key }, signal: timeout() }
+    );
+    return res.ok ? digitransitHits(await res.json(), query, 2) : [];
+  })().catch(() => []);
+  return (await Promise.all([norway, rail, local])).flat();
+}
+
+/** GET action=board för en norsk eller finsk hållplats. */
+async function handleNordicBoard(url, env, context) {
+  const stopId = String(url.searchParams.get('stopId') || '');
+  const direction = url.searchParams.get('direction') === 'arrivals' ? 'arrivals' : 'departures';
+  const mode = url.searchParams.get('mode') || 'all';
+  const freshKey = cacheKeyFor('norden', encodeURIComponent(stopId), direction);
+  const staleKey = cacheKeyFor('norden-sparad', encodeURIComponent(stopId), direction);
+  const fresh = await cacheGet(freshKey);
+  let body = null;
+  if (fresh) {
+    try {
+      body = await fresh.json();
+    } catch {
+      body = null;
+    }
+  }
+  if (!body) {
+    const nowLocal = swedishDateTime(new Date().toISOString());
+    try {
+      if (stopId.startsWith(ENTUR_PREFIX)) {
+        const id = enturStopId(stopId);
+        if (!id) return jsonResponse({ error: 'Okänd hållplats.' }, 400);
+        const data = await enturPost(ENTUR_JP, enturBoardQuery(id, direction));
+        body = { departures: enturBoard(data, direction, nowLocal, swedishDateTime), source: 'entur' };
+      } else if (stopId.startsWith(FI_TRAIN_PREFIX)) {
+        const code = railCode(stopId);
+        if (!code) return jsonResponse({ error: 'Okänd station.' }, 400);
+        const counts =
+          direction === 'arrivals'
+            ? 'arrived_trains=0&arriving_trains=30&departed_trains=0&departing_trains=0'
+            : 'arrived_trains=0&arriving_trains=0&departed_trains=0&departing_trains=30';
+        const [res, stations] = await Promise.all([
+          upstreamFetch(`${DIGITRAFFIC_RAIL}/live-trains/station/${encodeURIComponent(code)}?${counts}&include_nonstopping=false`, {
+            headers: DIGITRAFFIC_HEADERS,
+            signal: AbortSignal.timeout(8000),
+          }),
+          fetchRailStations(context),
+        ]);
+        if (!res.ok) throw new Error(String(res.status));
+        const byCode = Object.fromEntries(stations.map((st) => [st.code, st]));
+        body = { departures: vrBoard(await res.json(), code, direction, nowLocal, swedishDateTime, byCode), source: 'digitraffic' };
+      } else {
+        const stop = localStop(stopId);
+        if (!stop) return jsonResponse({ error: 'Okänd hållplats.' }, 400);
+        const key = env && env.DIGITRANSIT_KEY;
+        if (!key) return jsonResponse({ error: 'Lokaltrafiken i Finland är inte påslagen än.' }, 503);
+        if (!(await allowCall(env, 'digitransit', DIGITRANSIT_CALLS_PER_DAY))) {
+          return staleOr(staleKey, { error: 'Tiderna uppdateras igen senare.' }, 503);
+        }
+        const res = await upstreamFetch(DIGITRANSIT_ROUTING, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'digitransit-subscription-key': key },
+          body: JSON.stringify(digitransitQuery(stop, direction)),
+          signal: AbortSignal.timeout(8000),
+        });
+        if (!res.ok) throw new Error(String(res.status));
+        body = { departures: digitransitBoard(await res.json(), stop, direction, nowLocal, swedishDateTime), source: 'digitransit' };
+      }
+    } catch {
+      return staleOr(staleKey, { error: 'Kunde inte hämta tiderna just nu.' }, 502);
+    }
+    body.updatedAt = new Date().toISOString();
+    await cachePut(freshKey, jsonResponse(body, 200, { 'Cache-Control': `public, max-age=${NORDIC_CACHE_SECONDS}` }), context);
+    await cachePut(staleKey, jsonResponse(body, 200, { 'Cache-Control': `public, max-age=${NORDIC_STALE_SECONDS}` }), context);
+  }
+  const departures = mode === 'all' ? body.departures : body.departures.filter((d) => d.transportMode === mode);
+  return jsonResponse({ ...body, departures }, 200, { 'Cache-Control': `public, max-age=${NORDIC_CACHE_SECONDS}` });
+}
+
 async function route(context) {
   const { request, env } = context;
   const url = new URL(request.url);
@@ -4479,6 +4640,8 @@ async function route(context) {
     if (action === 'ferryroad') return await handleFerryRoad(url, env, context);
     // Utlandsfärjornas hamnar (Digitraffic) kräver ingen nyckel, så de fungerar även i förhandsversioner.
     if (action === 'board' && String(url.searchParams.get('stopId') || '').startsWith(SEA_PREFIX)) return await handleSeaBoard(url, context);
+    // Norge (Entur) och Finland (Digitraffic, Digitransit) har egna källor utan Trafiklab-nyckel.
+    if (action === 'board' && isNordicStop(url.searchParams.get('stopId'))) return await handleNordicBoard(url, env, context);
   } catch {
     return jsonResponse({ error: 'Ett fel uppstod vid hämtning av flygdata.' }, 500);
   }

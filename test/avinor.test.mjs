@@ -57,3 +57,14 @@ test('ankomster för sig, mellanslag i flightnumret tas bort', () => {
   assert.deepEqual(list.map((f) => f.flightId), ['WF123']);
   assert.equal(list[0].gate, undefined);
 });
+
+test('Avinors övriga flygplatser nås bara med hela namnet, svenska först', async () => {
+  const { airportForQuery, airportByIata } = await import('../lib/flights.mjs');
+  assert.equal(airportByIata('BGO').source, 'avinor');
+  assert.equal(airportForQuery('Bergen').iata, 'BGO');
+  assert.equal(airportForQuery('tromsø').iata, 'TOS');
+  assert.equal(airportForQuery('kristians'), null);
+  assert.equal(airportForQuery('arl').iata, 'ARN');
+  assert.equal(airportForQuery('osl').iata, 'OSL');
+  assert.equal(airportForQuery('flyg', ['flyg']).iata, 'ARN');
+});

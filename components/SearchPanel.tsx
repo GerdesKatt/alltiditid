@@ -4,7 +4,7 @@ import { REGIONS } from '../lib/regions';
 import NearbyStops from './NearbyStops';
 import type { Region, RegionKey, StopOption } from '../lib/types';
 import { colors, textInput } from './styles';
-import { AIRPORTS } from '../lib/flights.mjs';
+import { airportForQuery } from '../lib/flights.mjs';
 import { modeLabel, REGION_EN, useLang } from '../lib/i18n';
 
 type Props = {
@@ -59,11 +59,7 @@ export default function SearchPanel({
   const filterTrain = onOpenTrain ? trainPattern.exec(filterText.trim())?.[1] : undefined;
   const airportHit =
     onOpenAirport && stationQuery.trim().length >= 3
-      ? AIRPORTS.find((a) =>
-          [a.short, a.name, a.iata, 'flyg', 'flygplats', 'flight', 'airport'].some((w) =>
-            w.toLowerCase().startsWith(stationQuery.trim().toLowerCase())
-          )
-        )
+      ? airportForQuery(stationQuery, ['flyg', 'flygplats', 'flight', 'airport'])
       : null;
   // Kombobox för sökförslagen (ARIA-mönstret): piltangenter, Enter och Esc.
   const [activeIndex, setActiveIndex] = useState(-1);

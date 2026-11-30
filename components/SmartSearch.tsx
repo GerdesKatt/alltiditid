@@ -4,7 +4,7 @@ import type { StopOption } from '../lib/types';
 import { colors, fonts } from './styles';
 import { useLang } from '../lib/i18n';
 import { mergeStops } from '../lib/stationGroups.mjs';
-import { AIRPORTS } from '../lib/flights.mjs';
+import { airportForQuery } from '../lib/flights.mjs';
 import { track } from '../lib/track';
 import { loadStopIndex } from '../lib/stopIndex';
 import { fuzzyStops } from '../lib/fuzzyStops.mjs';
@@ -85,11 +85,7 @@ export default function SmartSearch({ onOpenStop, onGoal, onOpenTrain, onOpenAir
 
   const train = TRAIN.exec(text)?.[1];
   const airport =
-    text.length >= 3
-      ? AIRPORTS.find((a: { short: string; name: string; iata: string }) =>
-          [a.short, a.name, a.iata].some((w) => w.toLowerCase().startsWith(text.toLowerCase()))
-        )
-      : null;
+    text.length >= 3 ? airportForQuery(text) : null;
   const rows: Row[] = [];
   if (train) rows.push({ kind: 'train', number: train });
   if (airport) rows.push({ kind: 'airport', iata: airport.iata, name: airport.name });
