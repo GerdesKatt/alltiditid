@@ -28,22 +28,7 @@ const navLink = {
 
 export default function Header({ onContactClick, onHome, onBoardLink, onAboutLink, linkBase = '' }: Props) {
   const { lang, t, setLang } = useLang();
-  // Sidhuvudet ligger alltid fast i överkant, på alla flikar och sidor (Nils 30 nov 2026).
-  // Höjden sparas i --header-h så att fasta rader under det (t.ex. Flyg-toppen) lägger sig precis under.
-  React.useEffect(() => {
-    const root = document.documentElement;
-    const header = document.getElementById('sidhuvud');
-    if (!header) return;
-    const measure = () => root.style.setProperty('--header-h', `${header.offsetHeight}px`);
-    measure();
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
-    ro?.observe(header);
-    window.addEventListener('resize', measure);
-    return () => {
-      ro?.disconnect();
-      window.removeEventListener('resize', measure);
-    };
-  }, []);
+  // Sidhuvudet ligger alltid fast i överkant, på alla flikar och sidor (Nils 30 nov 2026). Se .site-header i globals.css.
   return (
     <header
       id="sidhuvud"
