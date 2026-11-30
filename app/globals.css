@@ -763,17 +763,6 @@ html {
   }
 }
 
-/* Flyg: flygplatsraden, Avgångar/Ankomster och sök ligger fast överst medan listan rullar.
-   Lägger sig direkt under sidhuvudet, som också ligger fast. */
-.flight-sticky {
-  position: sticky;
-  top: var(--header-h, 0px);
-  z-index: 35;
-  padding-top: 4px;
-  box-shadow: 0 0 0 100vmax var(--c-bg);
-  clip-path: inset(0 -100vmax);
-}
-
 /* "Jag är ombord" som ett blad nerifrån. */
 .onboard-sheet {
   position: fixed;
