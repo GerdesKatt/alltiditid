@@ -28,21 +28,20 @@ const navLink = {
 
 export default function Header({ onContactClick, onHome, onBoardLink, onAboutLink, linkBase = '' }: Props) {
   const { lang, t, setLang } = useLang();
-  // På mobilen glider sidhuvudet undan när man scrollar nedåt och kommer tillbaka uppåt,
-  // så att de fasta fälten tar mindre av skärmen (UX-revisionen, fynd 11). Se .site-header i globals.css.
+  // Sidhuvudet ligger alltid fast i överkant, på alla flikar och sidor (Nils 30 nov 2026).
+  // Höjden sparas i --header-h så att fasta rader under det (t.ex. Flyg-toppen) lägger sig precis under.
   React.useEffect(() => {
-    let last = window.scrollY;
     const root = document.documentElement;
-    const onScroll = () => {
-      const y = window.scrollY;
-      if (y > 120 && y > last + 4) root.dataset.headerHidden = '1';
-      else if (y < last - 4 || y <= 120) delete root.dataset.headerHidden;
-      last = y;
-    };
-    window.addEventListener('scroll', onScroll, { passive: true });
+    const header = document.getElementById('sidhuvud');
+    if (!header) return;
+    const measure = () => root.style.setProperty('--header-h', `${header.offsetHeight}px`);
+    measure();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    ro?.observe(header);
+    window.addEventListener('resize', measure);
     return () => {
-      window.removeEventListener('scroll', onScroll);
-      delete root.dataset.headerHidden;
+      ro?.disconnect();
+      window.removeEventListener('resize', measure);
     };
   }, []);
   return (
