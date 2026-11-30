@@ -36,7 +36,7 @@ import { messagesForStation, parseTrainMessages } from '../../lib/trainMessages.
 import { occupancyLevel } from '../../lib/occupancy.mjs';
 import { SMHI_WARNINGS, activeWarnings, warningsAt } from '../../lib/weatherWarnings.mjs';
 import { NOBIL_SEARCH, OVERPASS, PARK_RADIUS_M, overpassQuery, parseNobil, parseOverpass } from '../../lib/carPark.mjs';
-import { DB_TIMETABLES, DE_PREFIX, dbBoard, dbStationHits, evaOf } from '../../lib/germany.mjs';
+import { DB_OPENBOARDS, DB_STADA, DE_PREFIX, dbBoard, evaOf, knownStationHits, openBoardsRequest, stadaHits } from '../../lib/germany.mjs';
 import { ENTUR_CLIENT, ENTUR_GEOCODER, ENTUR_JP, ENTUR_PREFIX, enturBoard, enturBoardQuery, enturHits, enturStopId } from '../../lib/entur.mjs';
 import {
   DIGITRAFFIC_RAIL,
@@ -4695,7 +4695,7 @@ const NORDIC_STALE_SECONDS = 6 * 60 * 60;
 const NORDIC_SEARCH_TIMEOUT_MS = 2500;
 /** Digitransit är gratis men har kvoter: högst så här många anrop per dygn från oss. */
 const DIGITRANSIT_CALLS_PER_DAY = 5000;
-/** DB Timetables gratisnivå: högst 60 anrop i minuten. Vi håller oss långt under per dygn. */
+/** OpenBoards gratisnivå: högst 10 anrop i sekunden. En tavla är ett anrop och cachas, så vi håller oss långt under. */
 const DB_CALLS_PER_DAY = 8000;
 
 function isNordicStop(stopId) {
@@ -4768,12 +4768,15 @@ async function nordicHits(q, context) {
   const germany = (async () => {
     const id = env && env.DB_CLIENT_ID;
     const key = env && env.DB_API_KEY;
-    if (!id || !key || query.length < 4 || !(await allowCall(env, 'db-timetables', DB_CALLS_PER_DAY))) return [];
-    const res = await upstreamFetch(`${DB_TIMETABLES}/station/${encodeURIComponent(query)}`, {
-      headers: { 'DB-Client-Id': id, 'DB-Api-Key': key, Accept: 'application/xml' },
+    if (!id || !key || query.length < 4) return [];
+    // Stora stationer finns i en inbyggd lista; övriga söks i StaDa om appen prenumererar på den.
+    const known = knownStationHits(query, 2);
+    if (known.length || !(await allowCall(env, 'db-stada', DB_CALLS_PER_DAY))) return known;
+    const res = await upstreamFetch(`${DB_STADA}?searchstring=${encodeURIComponent(`${query}*`)}&limit=10`, {
+      headers: { 'DB-Client-ID': id, 'DB-Api-Key': key, Accept: 'application/json' },
       signal: timeout(),
     });
-    return res.ok ? dbStationHits(await res.text(), query, 2) : [];
+    return res.ok ? stadaHits(await res.json(), query, 2) : [];
   })().catch(() => []);
   return (await Promise.all([norway, rail, local, germany])).flat();
 }
@@ -4825,20 +4828,15 @@ async function handleNordicBoard(url, env, context) {
         const id = env && env.DB_CLIENT_ID;
         const key = env && env.DB_API_KEY;
         if (!id || !key) return jsonResponse({ error: 'Tågen i Tyskland är inte påslagna än.' }, 503);
-        if (!(await allowCall(env, 'db-timetables', DB_CALLS_PER_DAY))) return staleOr(staleKey, { error: 'Tiderna uppdateras igen senare.' }, 503);
-        const headers = { 'DB-Client-Id': id, 'DB-Api-Key': key, Accept: 'application/xml' };
-        // Planen per timme (denna och nästa, tysk tid = svensk tid) och ändringarna i realtid.
-        const hours = [0, 60].map((m) => {
-          const local = swedishDateTime(new Date(Date.now() + m * 60000).toISOString());
-          return `${local.slice(2, 4)}${local.slice(5, 7)}${local.slice(8, 10)}/${local.slice(11, 13)}`;
+        if (!(await allowCall(env, 'db-openboards', DB_CALLS_PER_DAY))) return staleOr(staleKey, { error: 'Tiderna uppdateras igen senare.' }, 503);
+        const res = await upstreamFetch(`${DB_OPENBOARDS}/${direction === 'arrivals' ? 'arrivals' : 'departures'}`, {
+          method: 'POST',
+          headers: { 'DB-Client-ID': id, 'DB-Api-Key': key, Accept: 'application/json', 'Content-Type': 'application/json' },
+          body: JSON.stringify(openBoardsRequest(eva)),
+          signal: AbortSignal.timeout(8000),
         });
-        const get = async (path) => {
-          const res = await upstreamFetch(`${DB_TIMETABLES}${path}`, { headers, signal: AbortSignal.timeout(8000) });
-          return res.ok ? res.text() : '';
-        };
-        const [p1, p2, changes] = await Promise.all([get(`/plan/${eva}/${hours[0]}`), get(`/plan/${eva}/${hours[1]}`), get(`/fchg/${eva}`)]);
-        if (!p1 && !p2) throw new Error('db');
-        body = { departures: dbBoard([p1, p2], changes, direction, nowLocal), source: 'db' };
+        if (!res.ok) throw new Error(`db ${res.status}`);
+        body = { departures: dbBoard(await res.json(), direction, nowLocal, swedishDateTime), source: 'db' };
       } else {
         const stop = localStop(stopId);
         if (!stop) return jsonResponse({ error: 'Okänd hållplats.' }, 400);

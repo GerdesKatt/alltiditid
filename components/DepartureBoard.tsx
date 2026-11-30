@@ -952,7 +952,7 @@ export default function DepartureBoard({
       {stopId.startsWith('de:') ? (
         <p style={{ fontSize: 'var(--fs-2)', color: colors.textDim, margin: '12px 0 0 0' }}>
           <a href="https://developers.deutschebahn.com" target="_blank" rel="noopener noreferrer" className="tap-44" style={{ color: colors.textDim }}>
-            {t('Källa: Deutsche Bahn (DB Timetables). Kolla spåret på stationen.', 'Source: Deutsche Bahn (DB Timetables). Check the track at the station.')}
+            {t('Källa: Deutsche Bahn (OpenBoards). Kolla spåret på stationen.', 'Source: Deutsche Bahn (OpenBoards). Check the track at the station.')}
           </a>
         </p>
       ) : null}
