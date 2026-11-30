@@ -12,6 +12,7 @@ import type { Flight } from '../lib/types';
 import { airportByIata } from '../lib/flights.mjs';
 import { AIRPORT_PICKUP, exitMinutes, readFlightLink } from '../lib/pickupSpots.mjs';
 import { eventText, type RoadEvent } from '../lib/roadEventText';
+import { conditionText, type RoadCondition } from '../lib/roadConditionText';
 import { PICKUP_MARGIN, clock, earlierNotice, leaveByMs, leaveStage, steadyNext, type Steady } from '../lib/leaveBy.mjs';
 
 type Part = { scheduled: string; estimated?: string; actual?: string; delay: number };
@@ -19,7 +20,7 @@ type Stop = { name: string; signature?: string; arrival?: Part; departure?: Part
 type Journey = { number: string; date: string; product?: string; operator?: string; position?: string; stops: Stop[] };
 type Point = { lat: number; lon: number };
 type Place = { name: string; detail?: string; lat?: number; lon?: number };
-type Drive = { minutes: number; km: number | null; delayMin: number | null; events: RoadEvent[]; checkedAt: string | null };
+type Drive = { minutes: number; km: number | null; delayMin: number | null; events: RoadEvent[]; roadCondition?: RoadCondition | null; checkedAt: string | null };
 
 
 const TRAIN_REFRESH_MS = 60_000;
@@ -194,6 +195,7 @@ export default function PickupPage() {
           km: Number.isFinite(data.km) ? data.km : null,
           delayMin: Number.isFinite(data.delayMin) ? data.delayMin : null,
           events: Array.isArray(data.events) ? data.events : [],
+          roadCondition: data.roadCondition && Number.isFinite(data.roadCondition.code) ? data.roadCondition : null,
           checkedAt: typeof data.checkedAt === 'string' ? data.checkedAt : null,
         });
         setDriveError('');
@@ -458,6 +460,12 @@ export default function PickupPage() {
                   );
                 })}
               </ul>
+            ) : null}
+            {drive.roadCondition ? (
+              // Väglaget (Trafikverket RoadCondition): bara när det är besvärligt, i fet orange vid is och snö.
+              <p style={{ margin: '6px 0 0', fontWeight: drive.roadCondition.code >= 3 ? 700 : 400, color: drive.roadCondition.code >= 3 ? colors.amber : colors.text }}>
+                {conditionText(drive.roadCondition, lang)}
+              </p>
             ) : null}
             {drive.checkedAt ? (
               <p style={{ margin: '6px 0 0', fontSize: 'var(--fs-2)', color: colors.textDim }}>

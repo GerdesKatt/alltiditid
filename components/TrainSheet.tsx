@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { StarIcon } from './Icon';
 import { track } from '../lib/track';
+import { occupancyText } from '../lib/occupancy.mjs';
 import { buildArrivalMessage, pickupLink } from '../lib/arrivalMessage.mjs';
 import { colors, fonts } from './styles';
 import { arrivalAt, loadByte, storeByte, verdict } from '../lib/byte';
@@ -35,6 +36,8 @@ type Journey = {
   updatedAt?: string;
   /** Fordonets GPS-läge (turer): efter vilken hållplats, och hur långt kvar till nästa. */
   gps?: { lat: number; lon: number; at: number; after: number; fraction: number; metersToNext: number };
+  /** Trängsel ombord just nu (GTFS Realtime, några län). */
+  occupancy?: 'seats' | 'few' | 'full';
 };
 
 const REFRESH_MS = 60_000;
@@ -543,6 +546,11 @@ export default function TrainSheet({
             >
               <span className="rt-dot" aria-hidden="true" style={{ display: 'inline-block', marginRight: '8px', verticalAlign: '1px' }} />
               {trainPosition(journey.position, lang)}
+              {journey.occupancy ? (
+                <span style={{ display: 'block', marginTop: '2px', fontWeight: journey.occupancy === 'full' ? 700 : 400, fontSize: 'var(--fs-2)', color: colors.textDim }}>
+                  {occupancyText(journey.occupancy, lang)}
+                </span>
+              ) : null}
             </p>
           ) : null}
           {saved ? (

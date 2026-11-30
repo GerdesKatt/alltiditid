@@ -36,6 +36,8 @@ export type Departure = {
   /** Delhållplats i en sammanslagen tavla, t.ex. "Drottningtorget" under Göteborg C. */
   stopLabel?: string;
   deviation?: string;
+  /** Trängsel ombord just nu, för de län som skickar det (GTFS Realtime). */
+  occupancy?: 'seats' | 'few' | 'full';
   viaStops?: string[];
   directionType?: BoardDirection;
   transportMode?: TransportMode | 'other';
