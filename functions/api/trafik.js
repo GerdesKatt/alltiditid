@@ -37,6 +37,7 @@ import { occupancyLevel } from '../../lib/occupancy.mjs';
 import { SMHI_WARNINGS, activeWarnings, warningsAt } from '../../lib/weatherWarnings.mjs';
 import { NOBIL_SEARCH, OVERPASS, PARK_RADIUS_M, overpassQuery, parseNobil, parseOverpass } from '../../lib/carPark.mjs';
 import { DB_OPENBOARDS, DB_STADA, DE_PREFIX, dbBoard, evaOf, knownStationHits, openBoardsRequest, stadaHits } from '../../lib/germany.mjs';
+import { createBadQueryMemo, tvQueryLabel } from '../../lib/tvQuery.mjs';
 import { ENTUR_CLIENT, ENTUR_GEOCODER, ENTUR_JP, ENTUR_PREFIX, enturBoard, enturBoardQuery, enturHits, enturStopId } from '../../lib/entur.mjs';
 import {
   DIGITRAFFIC_RAIL,
@@ -3494,7 +3495,9 @@ async function upstreamFetch(input, init) {
   const url = typeof input === 'string' ? input : input && input.url;
   try {
     const res = await fetch(input, init);
-    countUpstream(url, isFailure(res.status), String(res.status));
+    // Trafikverket har en enda adress för allt, så skriv vilken objekttyp som inte godtogs.
+    const label = res.status === 400 && url === TRAFIKVERKET_URL ? tvQueryLabel(init && init.body) : '';
+    countUpstream(url, isFailure(res.status), label ? `400 ${label}`.slice(0, 60) : String(res.status));
     return res;
   } catch (err) {
     countUpstream(url, true, err && err.name === 'AbortError' ? 'timeout' : 'nätfel');
@@ -4328,7 +4331,11 @@ const ROAD_EVENT_INCLUDE = [
 ];
 
 /** Ett Trafikverket-anrop som ger listan för objekttypen, eller null om något går fel. */
+const tvBadQueries = createBadQueryMemo();
+
 async function trafikverketList(key, objecttype, query) {
+  // En fråga som Trafikverket redan avvisat (fel version eller fält) skickas inte om vid varje besök.
+  if (tvBadQueries.isBad(query)) return null;
   try {
     const res = await upstreamFetch(TRAFIKVERKET_URL, {
       method: 'POST',
@@ -4336,6 +4343,7 @@ async function trafikverketList(key, objecttype, query) {
       body: `<REQUEST><LOGIN authenticationkey="${key}" />${query}</REQUEST>`,
       signal: AbortSignal.timeout(8000),
     });
+    if (res.status === 400) tvBadQueries.mark(query);
     if (!res.ok) return null;
     const data = await res.json();
     const list = data?.RESPONSE?.RESULT?.[0]?.[objecttype];
