@@ -171,11 +171,11 @@ export default function FlightView({ initialAirport }: Props) {
   }, [ready, airport, direction, hasQueues]);
 
   const shown = useMemo(() => {
-    const list = filter.trim() ? flights.filter((f) => flightMatches(f, filter)) : flights;
-    // Flyg som har lyft viker undan: sist, så att det man kan hinna med står överst (Apple-juryn, punkt 11).
-    if (direction === 'arrivals') return list;
-    return [...list.filter((f) => !f.done), ...list.filter((f) => f.done)];
-  }, [flights, filter, direction]);
+    // Listan står i tidsordning, som på flygplatsens tavlor. Flyg som har lyft står kvar
+    // nedtonade på sin plats (överst) tills de försvinner 15 minuter efter avgång. Att lägga
+    // dem sist gjorde att ett försenat flyg från 16:30 hamnade under kvällens sista avgångar.
+    return filter.trim() ? flights.filter((f) => flightMatches(f, filter)) : flights;
+  }, [flights, filter]);
 
   const airportObj = airportByIata(airport)!;
   const arrivals = direction === 'arrivals';
@@ -476,12 +476,13 @@ function FlightRow({
     ? t('Inställt', 'Cancelled')
     : gone
     ? t('Gate stängd', 'Gate closed')
+    : f.done
+    ? // Har flyget gått säger raden det, med när, i stället för "Ny tid".
+      `${arrivals ? t('Landade', 'Landed') : t('Lyfte', 'Departed')} ${f.expectedAt.slice(11, 16)}${
+        delayed ? ` · +${f.delayMinutes}` : ''
+      }`
     : delayed
     ? `${t('Ny tid', 'New time')} ${f.newTime} · +${f.delayMinutes}`
-    : f.done
-    ? arrivals
-      ? t('Landat', 'Landed')
-      : t('Har lyft', 'Departed')
     : stage === 'closed'
     ? t('Gate stängd', 'Gate closed')
     : flightStatus(f.gateText, lang) || statusText || (plan ? `${t('Boarding ca', 'Boarding ~')} ${plan.boarding}` : left);
@@ -613,8 +614,8 @@ function FlightRow({
               style={{
                 display: 'block',
                 fontSize: 'var(--fs-2)',
-                fontWeight: cancelled || delayed ? 700 : 400,
-                color: cancelled ? colors.cancelledText : delayed ? colors.amber : colors.textDim,
+                fontWeight: cancelled || (delayed && !f.done) ? 700 : 400,
+                color: cancelled ? colors.cancelledText : delayed && !f.done ? colors.amber : colors.textDim,
                 whiteSpace: 'nowrap',
               }}
             >
