@@ -57,6 +57,16 @@ test('tavlan sorterar och tar bort gamla flyg', () => {
   assert.deepEqual(list.map((f) => f.flightId), ['A1', 'B2']);
 });
 
+test('försenat flyg som lyft står i tidsordning, före kvällens avgångar', () => {
+  const nowLocal = utcToLocal(new Date().toISOString());
+  const late = flight('FR1400', -14, {
+    DepartureTime: { ScheduledUtc: utcIn(-14), EstimatedUtc: utcIn(-7), ActualUtc: utcIn(-7) },
+  });
+  const list = flightBoard([{ Flights: [flight('SK020', 320), late, flight('SK189', 325)] }], 'departures', nowLocal);
+  assert.deepEqual(list.map((f) => f.flightId), ['FR1400', 'SK020', 'SK189']);
+  assert.equal(list[0].done, true);
+});
+
 test('kötider kortas och sorteras', () => {
   const q = waitTimes([
     { QueueName: 'Security Terminal 5D FastTrack', Terminal: '5', CurrentProjectedWaitTime: 2, IsFastTrack: true, CurrentTime: utcIn(0) },
