@@ -32,7 +32,7 @@ import { CAMERA_MAX_M, FERRY_EVENT_M, WEATHER_MAX_M, ferryRouteLines, nearestTo,
 import { delayAlong, eventsAlong, parseSituations, parseTravelTimes, routeLine, thinLine } from '../../lib/roadEvents.mjs';
 import { statsHtml } from '../../lib/statsPage.mjs';
 import { conditionAlong, parseRoadConditions } from '../../lib/roadCondition.mjs';
-import { messagesForStation, parseTrainMessages } from '../../lib/trainMessages.mjs';
+import { messagesForStation, parseOperativeEvents } from '../../lib/trainMessages.mjs';
 import { occupancyLevel } from '../../lib/occupancy.mjs';
 import { SMHI_WARNINGS, activeWarnings, warningsAt } from '../../lib/weatherWarnings.mjs';
 import { NOBIL_SEARCH, OVERPASS, PARK_RADIUS_M, overpassQuery, parseNobil, parseOverpass } from '../../lib/carPark.mjs';
@@ -4468,18 +4468,34 @@ async function fetchRoadConditions(key, context) {
   );
 }
 
-/** Störningar på järnvägen i hela landet (Trafikverket TrainMessage), cachade två minuter. */
+/**
+ * Störningar på järnvägen i hela landet, cachade två minuter. Trafikverket har ersatt
+ * TrainMessage med OperativeEvent (namespace ols.open); TrainMessage svarar 400 sedan nov 2026.
+ */
+const OPERATIVE_EVENT_INCLUDE = [
+  'Deleted',
+  'TrafficImpact.PublicMessage.Header',
+  'TrafficImpact.PublicMessage.Description',
+  'TrafficImpact.PublicMessage.StartDateTime',
+  'TrafficImpact.PublicMessage.EndDateTime',
+  'TrafficImpact.SelectedSection.SectionLocation.Signature',
+  'TrafficImpact.SelectedSection.SectionLocation.Affected',
+];
+
 async function fetchTrainMessages(key, context) {
   if (!key) return [];
   return cachedRoadList(
-    'trainmessage-v1',
+    'trainmessage-v2',
     async () => {
-      const filter = '<FILTER><EQ name="Deleted" value="false" /></FILTER>';
-      for (const version of ['1.7', '1.6']) {
-        const list = await trafikverketList(key, 'TrainMessage', `<QUERY objecttype="TrainMessage" schemaversion="${version}" limit="2000">${filter}</QUERY>`);
-        if (list) return parseTrainMessages(list, Date.now());
-      }
-      return null;
+      const filter =
+        '<FILTER><EQ name="Deleted" value="false" /><GTE name="TrafficImpact.PublicMessage.EndDateTime" value="$now" /><EXISTS name="TrafficImpact.PublicMessage.Description" value="true" /></FILTER>';
+      const include = OPERATIVE_EVENT_INCLUDE.map((f) => `<INCLUDE>${f}</INCLUDE>`).join('');
+      const head = '<QUERY objecttype="OperativeEvent" namespace="ols.open" schemaversion="1" limit="2000">';
+      // Med INCLUDE blir svaret litet. Godtas inte ett fältnamn, försök utan.
+      const list =
+        (await trafikverketList(key, 'OperativeEvent', `${head}${filter}${include}</QUERY>`)) ||
+        (await trafikverketList(key, 'OperativeEvent', `${head}${filter}</QUERY>`));
+      return list ? parseOperativeEvents(list, Date.now()) : null;
     },
     context
   );
