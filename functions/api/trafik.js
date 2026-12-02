@@ -17,7 +17,7 @@ import { destinationCandidates, longFirstWalk, mapTrips, mergeStarts, minusMinut
 import { stockholmClock, stockholmDay } from '../../lib/sweTime.mjs';
 import { SURE, geoapifyPlaces, kmBetween, photonPlaces, placeScore, rankPlaces, splitAddress } from '../../lib/places.mjs';
 import { findInShard, shardKey } from '../../lib/addressBook.mjs';
-import { correctName, correctQuery, correctionTarget, prepareNames, shardsFor, swedishForms, vowelShardsFor } from '../../lib/spelling.mjs';
+import { correctName, correctQuery, correctionTarget, prepareNames, restoreDiacritics, shardsFor, swedishForms, vowelShardsFor } from '../../lib/spelling.mjs';
 import { trafficForCounty } from '../../lib/countyTraffic.mjs';
 import { foldPlace } from '../../lib/transferMatch.mjs';
 import { allowedLicense, nearestStation, systemsNear } from '../../lib/mobility.mjs';
@@ -1819,7 +1819,8 @@ async function handleSearch(url, keys, context) {
   if (q.length < 2) return jsonResponse({ stops: [] });
   // Norska och danska former ("Lund stasjon") och "<ort> station" söks som orten, så att
   // knutpunkten kommer först. Bara hela ord byts, och utan träff söks det som skrevs.
-  const sv = swedishForms(q);
+  // Ortnamn utan prickar ("malmo", "goteborg") får dem tillbaka, så att Malmö kommer före Malmön färjeläge.
+  const sv = await withDiacritics(swedishForms(q), context && context.env);
   const base = stationBase(sv);
   if (base || sv !== q) {
     const better = await searchStops(base || sv, keys, context);
@@ -2112,6 +2113,21 @@ async function nameShardList(key, env) {
  * Sökningen med rättad stavning och utskrivna förkortningar, eller null om inget ändras.
  * "hjämlsjvgn 4 älvsjö" → { text: "Hjälmsjövägen 4 älvsjö", cost }.
  */
+/** restoreDiacritics mot namnlistan i public/gatunamn. Gratis: statiska filer, inga anrop utåt. */
+async function withDiacritics(q, env) {
+  if (/[åäöøæ]/i.test(q) || !/[ao]/i.test(q)) return q;
+  if (!(env && env.ASSETS && typeof env.ASSETS.fetch === 'function')) return q;
+  const words = (q.match(/\p{L}{4,}/gu) || []).filter((w) => /[ao]/i.test(w));
+  if (!words.length) return q;
+  const lists = new Map();
+  await Promise.all(
+    words.map(async (w) => {
+      lists.set(w, (await Promise.all(shardsFor(w).map((k) => nameShardList(k, env)))).flat());
+    })
+  );
+  return restoreDiacritics(q, (w) => (lists.get(w) || []).map((e) => e.name));
+}
+
 async function spellFix(q, env) {
   const target = correctionTarget(q);
   let prepared = [];

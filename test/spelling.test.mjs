@@ -177,3 +177,14 @@ test('norska och danska former blir svenska', async () => {
   assert.equal(swedishForms('Lund stasjon'), 'Lund station');
   assert.equal(swedishForms('Sentvägen'), 'Sentvägen');
 });
+
+test('ortnamn utan prickar får tillbaka å, ä och ö', async () => {
+  const { restoreDiacritics } = await import('../lib/spelling.mjs');
+  const list = ['Malmö', 'Göteborg', 'Malmön', 'Solna', 'Sölna', 'Åsa', 'Asa'];
+  const names = () => list;
+  assert.equal(restoreDiacritics('malmo', names), 'Malmö');
+  assert.equal(restoreDiacritics('goteborg station', names), 'Göteborg station');
+  assert.equal(restoreDiacritics('malmön', names), 'malmön');
+  assert.equal(restoreDiacritics('solna', names), 'solna');
+  assert.equal(restoreDiacritics('Lund station', names), 'Lund station');
+});
