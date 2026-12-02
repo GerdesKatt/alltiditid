@@ -10,6 +10,7 @@ import { applyGps, tripJourney, uniqueAlerts } from '../../lib/trips.mjs';
 import { locateOnRoute, vehiclePositions } from '../../lib/gtfsrt.mjs';
 import { FERRY_PREFIX, ferryBoard, ferryHarbors, searchFerryHarbors } from '../../lib/ferries.mjs';
 import { DIGITRAFFIC_PORT_CALLS, DIGITRAFFIC_VISITS, SEA_PREFIX, normalizeCalls, seaBoard, seaPortByLocode, searchSeaPorts } from '../../lib/seaFerries.mjs';
+import { SWEDISH_PORT_PREFIX, realtimeLocodes, searchSwedishPorts, swedishFerryBoard, swedishPortByCode } from '../../lib/swedishFerries.mjs';
 import { stopsAfter } from '../../lib/transferMatch.mjs';
 import { searchCoachOperators } from '../../lib/coachOperators.mjs';
 import { pickSearchHits, rankSearchHits, stationBase } from '../../lib/searchHits.mjs';
@@ -1700,7 +1701,8 @@ async function fetchFerryHarbors(trafikverketKey, context) {
 /** Sökträffarna plus vägfärjornas färjelägen. Färjorna får aldrig stoppa sökningen. */
 async function withFerryHits(stops, q, keys, context) {
   // Utlandsfärjornas hamnar i Finland och på Åland (Digitraffic) behöver ingen nyckel.
-  const sea = searchSeaPorts(q, 2);
+  // Utlandsfärjornas svenska hamnar (rederiernas tidtabeller) före de finska.
+  const sea = [...searchSwedishPorts(q, 2), ...searchSeaPorts(q, 2)];
   // Fjärrbussbolagen ("Flixbus", "Bus4You"): deras största hållplatser först.
   const coach = searchCoachOperators(q);
   const first = coach.length ? [...coach, ...stops.filter((s) => !coach.some((c) => c.id === s.id))] : stops;
@@ -1760,6 +1762,29 @@ async function handleSeaBoard(url, context) {
   const response = jsonResponse(body, 200, { 'Cache-Control': `public, max-age=${SEA_CACHE_SECONDS}` });
   await cachePut(freshKey, response.clone(), context);
   await cachePut(staleKey, jsonResponse(body, 200, { 'Cache-Control': `public, max-age=${SEA_STALE_SECONDS}` }), context);
+  return response;
+}
+
+/**
+ * Tavlan för en svensk utlandsfärjehamn (id "sf:<HAMN>"): rederiernas tidtabell, och förseningen
+ * från Digitraffic när fartyget lämnat Finland eller Åland. Utan Digitraffic visas tidtabellen.
+ */
+async function handleSwedishFerryBoard(url, context) {
+  const port = swedishPortByCode(String(url.searchParams.get('stopId') || '').slice(SWEDISH_PORT_PREFIX.length));
+  const direction = url.searchParams.get('direction') === 'arrivals' ? 'arrivals' : 'departures';
+  const mode = url.searchParams.get('mode') || 'all';
+  if (!port) return jsonResponse({ error: 'Okänd hamn.' }, 400);
+  if (mode !== 'all' && mode !== 'ferry') {
+    return jsonResponse({ departures: [], source: 'rederierna' }, 200, { 'Cache-Control': 'public, max-age=60' });
+  }
+  const freshKey = cacheKeyFor('farja-sverige', port.code, direction);
+  const fresh = await cacheGet(freshKey);
+  if (fresh) return fresh;
+  const results = await Promise.all(realtimeLocodes(port.code).map((locode) => fetchPortCalls(locode).then(normalizeCalls).catch(() => [])));
+  const calls = results.flat();
+  const body = { departures: swedishFerryBoard(port.code, direction, Date.now(), swedishDateTime, calls), source: 'rederierna' };
+  const response = jsonResponse(body, 200, { 'Cache-Control': `public, max-age=${SEA_CACHE_SECONDS}` });
+  await cachePut(freshKey, response.clone(), context);
   return response;
 }
 
@@ -3153,6 +3178,7 @@ async function handleBoard(url, keys, context) {
   if (stopParam.startsWith(FERRY_PREFIX)) return await handleFerryBoard(url, keys);
   // Utlandsfärjornas hamnar i Finland och på Åland har egen källa (Digitraffic).
   if (stopParam.startsWith(SEA_PREFIX)) return await handleSeaBoard(url, context);
+  if (stopParam.startsWith(SWEDISH_PORT_PREFIX)) return await handleSwedishFerryBoard(url, context);
   const clientStopName = url.searchParams.get('stopName') || '';
   const mode = url.searchParams.get('mode') || 'all';
   const direction = url.searchParams.get('direction') === 'arrivals' ? 'arrivals' : 'departures';
@@ -4899,6 +4925,7 @@ async function route(context) {
     if (action === 'ferryroad') return await handleFerryRoad(url, env, context);
     // Utlandsfärjornas hamnar (Digitraffic) kräver ingen nyckel, så de fungerar även i förhandsversioner.
     if (action === 'board' && String(url.searchParams.get('stopId') || '').startsWith(SEA_PREFIX)) return await handleSeaBoard(url, context);
+    if (action === 'board' && String(url.searchParams.get('stopId') || '').startsWith(SWEDISH_PORT_PREFIX)) return await handleSwedishFerryBoard(url, context);
     // Norge (Entur) och Finland (Digitraffic, Digitransit) har egna källor utan Trafiklab-nyckel.
     if (action === 'board' && isNordicStop(url.searchParams.get('stopId'))) return await handleNordicBoard(url, env, context);
   } catch {

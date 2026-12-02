@@ -956,6 +956,17 @@ export default function DepartureBoard({
           </a>
         </p>
       ) : null}
+      {stopId.startsWith('sf:') ? (
+        <p style={{ fontSize: 'var(--fs-2)', color: colors.textDim, margin: '12px 0 0 0' }}>
+          {t(
+            'Tiderna är rederiernas tidtabell, i svensk tid. Förseningen syns när fartyget har lämnat Finland eller Åland. Var i god tid, rederiet stänger incheckningen före avgång. ',
+            'Times are the shipping lines’ timetables, in Swedish time. Delays show once the ship has left Finland or Åland. Be early, check-in closes before departure. '
+          )}
+          <a href="https://www.digitraffic.fi" target="_blank" rel="noopener noreferrer" className="tap-44" style={{ color: colors.textDim }}>
+            {t('Förseningar: Fintraffic / digitraffic.fi, licens CC 4.0 BY', 'Delays: Fintraffic / digitraffic.fi, licence CC 4.0 BY')}
+          </a>
+        </p>
+      ) : null}
       {stopId.startsWith('uf:') ? (
         <p style={{ fontSize: 'var(--fs-2)', color: colors.textDim, margin: '12px 0 0 0' }}>
           {t(
