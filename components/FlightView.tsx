@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import type { BoardDirection, Flight, SecurityQueue } from '../lib/types';
-import { AIRPORTS, airportByIata, flightMatches } from '../lib/flights.mjs';
+import { AIRPORTS, airportByIata, flightMatches, otherAirports } from '../lib/flights.mjs';
 import { parseLocal } from '../lib/lineFormat';
 import DirectionToggle from './DirectionToggle';
 import QueueForecast from './QueueForecast';
@@ -89,6 +89,9 @@ export default function FlightView({ initialAirport }: Props) {
   const [now, setNow] = useState(() => Date.now());
   const [retryTick, setRetryTick] = useState(0);
   const [ready, setReady] = useState(false);
+  // "Övriga flygplatser": Avinors 42 utanför Oslo, i en lista med sök i stället för i raden.
+  const [othersOpen, setOthersOpen] = useState(false);
+  const [othersQuery, setOthersQuery] = useState('');
 
   useEffect(() => {
     setAirport(loadAirport(initialAirport));
@@ -216,7 +219,117 @@ export default function FlightView({ initialAirport }: Props) {
             </button>
           );
         })}
+        <button
+          type="button"
+          aria-expanded={othersOpen}
+          aria-controls="ovriga-flygplatser"
+          onClick={() => setOthersOpen((o) => !o)}
+          style={{
+            minHeight: '44px',
+            padding: '0',
+            border: 'none',
+            borderRadius: 0,
+            backgroundColor: 'transparent',
+            color: othersOpen ? colors.text : colors.textDim,
+            boxShadow: othersOpen ? `inset 0 -2px 0 ${colors.text}` : 'none',
+            fontFamily: 'inherit',
+            fontSize: 'var(--fs-3)',
+            fontWeight: 700,
+            cursor: 'pointer',
+            flexShrink: 0,
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {t('Övriga flygplatser', 'Other airports')} <span aria-hidden="true">{othersOpen ? '–' : '+'}</span>
+        </button>
       </div>
+
+      {othersOpen ? (
+        <div
+          id="ovriga-flygplatser"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setOthersOpen(false);
+          }}
+          style={{ borderTop: `2px solid ${colors.text}`, paddingTop: '10px', marginBottom: '18px' }}
+        >
+          <span style={{ ...labelStyle, display: 'block', marginBottom: '8px' }}>
+            {t('Norge · flygdata från Avinor', 'Norway · flight data from Avinor')}
+          </span>
+          <input
+            spellCheck={false}
+            type="search"
+            autoFocus
+            value={othersQuery}
+            onChange={(e) => setOthersQuery(e.target.value)}
+            placeholder={t('Stad, flygplats eller kod (t.ex. BGO)', 'City, airport or code (e.g. BGO)')}
+            aria-label={t('Sök bland övriga flygplatser', 'Search other airports')}
+            style={{
+              width: '100%',
+              boxSizing: 'border-box',
+              minHeight: '44px',
+              padding: '0 12px',
+              borderRadius: 'var(--radius-control)',
+              border: `1px solid ${colors.borderStrong}`,
+              backgroundColor: colors.surface,
+              color: colors.text,
+              fontSize: 'var(--fs-3)',
+              marginBottom: '6px',
+            }}
+          />
+          {(() => {
+            const list = otherAirports(othersQuery);
+            if (!list.length) {
+              return (
+                <p style={{ margin: '8px 0 0', color: colors.textDim, fontSize: 'var(--fs-2)' }}>
+                  {t('Ingen flygplats med det namnet. Svenska flygplatser och Oslo finns i raden ovanför.', 'No airport by that name. Swedish airports and Oslo are in the row above.')}
+                </p>
+              );
+            }
+            return (
+              <ul style={{ listStyle: 'none', margin: 0, padding: 0, maxHeight: '320px', overflowY: 'auto' }}>
+                {list.map((a) => (
+                  <li key={a.iata} style={{ borderBottom: `1px solid ${colors.border}` }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAirport(a.iata);
+                        setOthersOpen(false);
+                        setOthersQuery('');
+                      }}
+                      style={{
+                        display: 'flex',
+                        width: '100%',
+                        alignItems: 'baseline',
+                        gap: '10px',
+                        minHeight: '44px',
+                        padding: '0',
+                        border: 'none',
+                        borderRadius: 0,
+                        backgroundColor: 'transparent',
+                        color: colors.text,
+                        fontFamily: 'inherit',
+                        fontSize: 'var(--fs-3)',
+                        fontWeight: a.iata === airport ? 800 : 700,
+                        textAlign: 'left',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <span style={{ flex: '1 1 auto' }}>{a.short}</span>
+                      <span style={{ color: colors.textDim, fontWeight: 400, fontSize: 'var(--fs-2)' }}>
+                        {a.name !== a.short ? `${a.name} · ` : ''}
+                        {a.iata}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            );
+          })()}
+          <p style={{ margin: '8px 0 0', color: colors.textDim, fontSize: 'var(--fs-2)' }}>
+            {t('Danmark och Finland kommer när deras flygplatser ger oss tillgång till tavlorna.', 'Denmark and Finland will follow once their airports give us access to their boards.')}
+          </p>
+        </div>
+      ) : null}
 
       {/* Samma överrad som tavlan: "Avgångar · 11:52 · var 10 min". */}
       <span style={{ ...labelStyle, display: 'block', marginBottom: '4px' }}>
