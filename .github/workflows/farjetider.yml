@@ -1,0 +1,72 @@
+name: Färjetider
+
+# Läser rederiernas tidtabellssidor (Viking Line, Birka, Tallink Silja, Finnlines, Eckerö Linjen)
+# en gång om dagen och jämför klockslagen och datumen med förra gången. Har något ändrats öppnas
+# eller kommenteras ett ärende med etiketten "farjetider", med raderna som ändrats. Tiderna i appen
+# finns i lib/swedishFerries.mjs och uppdateras därefter (av Claude eller för hand).
+# Ögonblicksbilderna sparas på grenen "farjebevakning", så att main inte byggs om i onödan.
+# Kör för hand under Actions → Färjetider → Run workflow.
+
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: farjetider
+  cancel-in-progress: false
+
+jobs:
+  bevaka:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Hämta förra ögonblicksbilden
+        run: |
+          if git fetch --depth=1 origin farjebevakning 2>/dev/null; then
+            git worktree add bilder FETCH_HEAD
+          else
+            git worktree add --detach bilder
+            (cd bilder && git checkout --orphan farjebevakning && git rm -rf -q . )
+          fi
+
+      - name: Läs rederiernas sidor
+        run: node scripts/ferry-watch.mjs bilder/sidor rapport.md
+
+      - name: Spara den nya ögonblicksbilden
+        run: |
+          cd bilder
+          git add -A sidor
+          if ! git diff --cached --quiet; then
+            git -c user.name='Färjebevakning' -c user.email='actions@users.noreply.github.com' commit -q -m "Färjetider $(TZ=Europe/Stockholm date '+%Y-%m-%d')"
+            git push -q origin HEAD:farjebevakning
+          fi
+
+      - name: Öppna eller uppdatera ärendet
+        run: |
+          if ! grep -q '^## Ändrat' rapport.md; then
+            echo "Inga ändrade tider."
+            cat rapport.md
+            exit 0
+          fi
+          gh label create farjetider --color 0E8A16 --description 'Rederiernas tidtabeller har ändrats' 2>/dev/null || true
+          now=$(TZ=Europe/Stockholm date '+%Y-%m-%d %H:%M')
+          body="Rederiernas sidor har ändrats (koll ${now} svensk tid). Stäm av mot lib/swedishFerries.mjs och uppdatera tiderna."$'\n\n'"$(cat rapport.md)"$'\n\n'"Körning: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          open=$(gh issue list --label farjetider --state open --json number --jq '.[0].number')
+          if [ -z "$open" ]; then
+            gh issue create --title "Färjetider: rederierna har ändrat sina tidtabeller" --label farjetider --body "$body"
+          else
+            gh issue comment "$open" --body "$body"
+          fi
