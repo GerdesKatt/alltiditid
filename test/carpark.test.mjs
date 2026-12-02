@@ -18,11 +18,11 @@ test('Overpass: pendlarparkering och laddning, närmast först', () => {
   assert.deepEqual(r.chargers, [{ name: 'Mer', meters: 120, points: 4 }]);
 });
 
-test('NOBIL: antal uttag och lediga', () => {
+test('NOBIL: antal uttag, inga påhittade lediga', () => {
   const r = parseNobil(
     { chargerstations: [{ csmd: { name: 'Stationen', Position: '(59.201,18.0)', Number_charging_points: 6, Available_charging_points: 2 } }, { csmd: { name: 'Utan läge' } }] },
     59.2,
     18.0
   );
-  assert.deepEqual(r, [{ name: 'Stationen', meters: 110, points: 6, available: 2 }]);
+  assert.deepEqual(r, [{ name: 'Stationen', meters: 110, points: 6 }]);
 });
