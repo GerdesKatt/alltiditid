@@ -4774,7 +4774,7 @@ async function nordicHits(q, context) {
     return res.ok ? digitransitHits(await res.json(), query, 2) : [];
   })().catch(() => []);
   const germany = (async () => {
-    const id = env && env.DB_CLIENT_ID;
+    const id = env && (env.DB_CLIENT_ID || env.DB_CLIENT_KEY);
     const key = env && env.DB_API_KEY;
     if (!id || !key || query.length < 4) return [];
     // Stora stationer finns i en inbyggd lista; övriga söks i StaDa om appen prenumererar på den.
@@ -4833,7 +4833,7 @@ async function handleNordicBoard(url, env, context) {
       } else if (stopId.startsWith(DE_PREFIX)) {
         const eva = evaOf(stopId);
         if (!eva) return jsonResponse({ error: 'Okänd station.' }, 400);
-        const id = env && env.DB_CLIENT_ID;
+        const id = env && (env.DB_CLIENT_ID || env.DB_CLIENT_KEY);
         const key = env && env.DB_API_KEY;
         if (!id || !key) return jsonResponse({ error: 'Tågen i Tyskland är inte påslagna än.' }, 503);
         if (!(await allowCall(env, 'db-openboards', DB_CALLS_PER_DAY))) return staleOr(staleKey, { error: 'Tiderna uppdateras igen senare.' }, 503);
