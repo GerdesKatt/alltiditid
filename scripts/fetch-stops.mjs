@@ -1,8 +1,8 @@
 // Hämtar Sveriges hållplatser från Trafiklab och skriver data/stops.json, som
 // hållplatssidorna (/gullmarsplan) och sitemapen byggs från. Körs före `next build`.
 //
-// Nyckeln (TRAFIKLAB_REALTIME_API_KEY) finns bara i Cloudflare. Saknas den, eller
-// svarar inte Trafiklab, används data/stops.fallback.json så att bygget alltid går.
+// Nyckeln (TRAFIKLAB_REALTIME_API_KEY) finns bara i Cloudflare. Saknas den (lokalt) används
+// data/stops.fallback.json. Finns nyckeln men Trafiklab inte svarar stoppas bygget.
 //
 // Användning: node scripts/fetch-stops.mjs [antal]   (standard 500)
 
@@ -33,11 +33,23 @@ async function fromTrafiklab() {
 
 let stops = null;
 if (key) {
-  try {
-    stops = await fromTrafiklab();
-    console.log(`fetch-stops: ${stops.length} hållplatser från Trafiklab`);
-  } catch (err) {
-    console.warn(`fetch-stops: Trafiklab svarade inte (${err.message}), använder reservlistan`);
+  // Tre försök. Svarar Trafiklab ändå inte stoppas bygget: med reservlistan (13 hållplatser)
+  // skulle de andra ~490 hållplatssidorna i sitemapen svara 404 tills nästa bygge, och
+  // Google tappar dem. Ett stoppat bygge låter den förra versionen ligga kvar.
+  for (let attempt = 1; attempt <= 3 && !stops; attempt++) {
+    try {
+      const list = await fromTrafiklab();
+      if (list.length === 0) throw new Error('tom lista');
+      stops = list;
+      console.log(`fetch-stops: ${stops.length} hållplatser från Trafiklab`);
+    } catch (err) {
+      console.warn(`fetch-stops: Trafiklab svarade inte (${err.message}), försök ${attempt} av 3`);
+      if (attempt < 3) await new Promise((r) => setTimeout(r, attempt * 5_000));
+    }
+  }
+  if (!stops) {
+    console.error('fetch-stops: ingen hållplatslista från Trafiklab, bygget stoppas så att den förra versionen ligger kvar');
+    process.exit(1);
   }
 } else {
   console.warn('fetch-stops: ingen TRAFIKLAB_REALTIME_API_KEY, använder reservlistan');
