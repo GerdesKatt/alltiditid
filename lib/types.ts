@@ -100,6 +100,8 @@ export type Flight = {
   codeshare?: string[];
   remarks?: string[];
   domestic?: boolean;
+  /** Flygplatsen säger att flyget går utanför Schengen (Avinor dom_int I). */
+  nonSchengen?: boolean;
 };
 
 /** Kötid i en säkerhetskontroll (action=waittimes). */

@@ -8,6 +8,8 @@ import DirectionToggle from './DirectionToggle';
 import QueueForecast from './QueueForecast';
 import { gatePlan, gateStage, queueNowFor, typicalQueueFor, gateClosedByAirport } from '../lib/gateTime.mjs';
 import { stockholmMinute } from '../lib/sweTime.mjs';
+import { BAG_PREF_EVENT, loadBagPref, storeBagPref } from '../lib/bagPref';
+import { securityExplanation } from '../lib/gatePlanText';
 import { isMyFlight, loadMyFlight, MY_FLIGHT_EVENT, storeMyFlight, type MyFlight } from '../lib/myFlight';
 import { flightStatus, translator, useLang, type Lang } from '../lib/i18n';
 import { flightPickupLink } from '../lib/pickupSpots.mjs';
@@ -625,7 +627,18 @@ function FlightRow({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [needTypical, airport, day, f.terminal]);
   const usingTypical = queueNow === null && !soon && typical !== null;
-  const plan = arrivals ? null : gatePlan(f, airport, queueNow ?? (usingTypical ? typical : null));
+  const [bags, setBags] = useState(false);
+  useEffect(() => {
+    const sync = () => setBags(loadBagPref());
+    sync();
+    window.addEventListener(BAG_PREF_EVENT, sync);
+    return () => window.removeEventListener(BAG_PREF_EVENT, sync);
+  }, []);
+  const plan = arrivals ? null : gatePlan(f, airport, queueNow ?? (usingTypical ? typical : null), { bags });
+  const nowLocal = stockholmMinute(now);
+  // Med väska: lämna den först. Har inlämningen redan stängt säger kortet det.
+  const bagsFirst = Boolean(plan?.atBagDropAt && nowLocal <= plan.atBagDropAt);
+  const bagsMissed = Boolean(plan?.atBagDropAt && nowLocal > plan.atBagDropAt);
   // För sent för planen? Då säger kortet det i stället för en tid som redan passerat (UX-revisionen, fynd 1).
   const stage = gateStage(f, plan, stockholmMinute(now));
   // Gaten stängd och avgångstiden passerad: flyget räknas som avgånget, nedtonat.
@@ -681,6 +694,8 @@ function FlightRow({
   if (plan && stage === 'ok') {
     details.push([t('Boarding', 'Boarding'), `${t('ca', '~')} ${plan.boarding}`]);
     details.push([t('Gaten stänger', 'Gate closes'), `${t('ca', '~')} ${plan.gateCloses}`]);
+    if (plan.bags) details.push([t('Bagaget stänger', 'Bag drop closes'), `${t('ca', '~')} ${plan.bagDropCloses}`]);
+    if (plan.passport) details.push([t('Passkontroll', 'Passport control'), t('Ja, utanför Schengen', 'Yes, outside Schengen')]);
   }
   if (f.via?.length) details.push([t('Via', 'Via'), f.via.join(', ')]);
   if (notes.length) details.push([t('Status', 'Status'), notes.join(' · ')]);
@@ -815,26 +830,31 @@ function FlightRow({
             </div>
           ) : plan ? (
             <div style={{ padding: '12px 0 14px', borderTop: `1px solid ${colors.border}` }}>
-              <div style={labelStyle}>{t('Var vid security senast', 'Be at security by')}</div>
+              <div style={labelStyle}>{bagsFirst ? t('Lämna väskan senast', 'Drop your bag by') : t('Var vid security senast', 'Be at security by')}</div>
               <div style={{ fontFamily: fonts.display, fontStretch: 'var(--stretch-head)', fontSize: 'var(--fs-6)', fontWeight: 800, lineHeight: 1.05, marginTop: '4px', fontVariantNumeric: 'tabular-nums', color: colors.text }}>
-                {plan.atSecurity}
+                {bagsFirst ? plan.atBagDrop : plan.atSecurity}
               </div>
+              {bagsFirst ? (
+                <div style={{ color: colors.text, marginTop: '4px', fontSize: 'var(--fs-2)', fontWeight: 700 }}>
+                  {t(`Sedan vid security senast ${plan.atSecurity}.`, `Then at security by ${plan.atSecurity}.`)}
+                </div>
+              ) : bagsMissed ? (
+                <div role="status" style={{ color: colors.amber, marginTop: '4px', fontSize: 'var(--fs-2)', fontWeight: 700 }}>
+                  {t(`Bagageinlämningen stänger ca ${plan.bagDropCloses}. Fråga flygbolaget om du hinner.`, `Bag drop closes around ${plan.bagDropCloses}. Ask the airline if you can make it.`)}
+                </div>
+              ) : null}
               <div style={{ color: colors.textDim, marginTop: '4px', fontSize: 'var(--fs-2)' }}>
-                {plan.queue !== null && usingTypical
-                  ? t(
-                      `Med ${plan.queue} min kötid, som det brukar vara då, och ${plan.walkMin}–${plan.walkMax} min till gaten. Uppskattat.`,
-                      `With ${plan.queue} min at security, as it usually is then, and ${plan.walkMin}–${plan.walkMax} min to the gate. Estimated.`
-                    )
-                  : plan.queue !== null
-                  ? t(
-                      `Med ${plan.queue} min kötid just nu och ${plan.walkMin}–${plan.walkMax} min till gaten. Uppskattat.`,
-                      `With ${plan.queue} min at security now and ${plan.walkMin}–${plan.walkMax} min to the gate. Estimated.`
-                    )
-                  : t(
-                      `Med ${plan.walkMin}–${plan.walkMax} min till gaten, utan kötid (se Brukar vara). Uppskattat.`,
-                      `With ${plan.walkMin}–${plan.walkMax} min to the gate, without the queue (see Usually). Estimated.`
-                    )}
+                {securityExplanation(plan, usingTypical, t, t('Kötiden: se Brukar vara.', 'Queue: see Usually.'))}
               </div>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '10px', minHeight: '44px', marginTop: '8px', color: colors.text, fontSize: 'var(--fs-3)', fontWeight: 700, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={bags}
+                  onChange={(e) => storeBagPref(e.target.checked)}
+                  style={{ width: '22px', height: '22px', margin: 0, accentColor: 'var(--c-text)' }}
+                />
+                {t('Jag ska checka in väska', "I'm checking a bag")}
+              </label>
             </div>
           ) : null}
           {details.length ? (
