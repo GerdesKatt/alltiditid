@@ -26,8 +26,8 @@ test('plan med kö: boarding, gate stänger och senast vid säkerheten', () => {
   const p = gatePlan(flight(), 'ARN', 12);
   assert.equal(p.boarding, '09:20');
   assert.equal(p.gateCloses, '09:35');
-  // 35 boarding + 15 gång + 12 kö = 62 min före 09:55.
-  assert.equal(p.atSecurity, '08:53');
+  // Räknat från att gaten stänger: 20 + 5 marginal + 15 gång + 12 kö = 52 min före 09:55.
+  assert.equal(p.atSecurity, '09:03');
   assert.equal(p.queue, 12);
 });
 
@@ -70,12 +70,41 @@ import { gateClosedByAirport, gateStage, localMinus } from '../lib/gateTime.mjs'
 test('gateStage säger late eller closed när tiden passerat', () => {
   const f = flight({ expectedAt: '2026-11-28T12:35', status: 'delayed' });
   const p = gatePlan(f, 'ARN', 2);
-  assert.equal(p.atSecurityAt, '2026-11-28T11:43');
+  assert.equal(p.atSecurityAt, '2026-11-28T11:53');
   assert.equal(gateStage(f, p, '2026-11-28T11:30'), 'ok');
-  assert.equal(gateStage(f, p, '2026-11-28T11:50'), 'late');
+  assert.equal(gateStage(f, p, '2026-11-28T12:00'), 'late');
   assert.equal(gateStage(f, p, '2026-11-28T12:48'), 'closed');
   assert.equal(gateStage({ ...f, gateText: 'Gate stängd' }, p, '2026-11-28T11:30'), 'closed');
   assert.equal(gateClosedByAirport({ remarks: ['Utgång stängd'] }), true);
   assert.equal(gateClosedByAirport({ gateText: 'Gå till gate' }), false);
   assert.equal(localMinus('2026-11-29T00:10', 30), '2026-11-28T23:40');
+});
+
+import { bagDropBefore, outsideSchengen } from '../lib/gateTime.mjs';
+test('Nils exempel: Norwegian till London 10:45 från T5, med passkontroll och väska', () => {
+  const f = flight({ flightId: 'D84455', airlineIata: 'D8', placeIata: 'LGW', terminal: '5', scheduledAt: '2026-12-04T10:45', expectedAt: '2026-12-04T10:45' });
+  assert.equal(outsideSchengen(f), true);
+  const p = gatePlan(f, 'ARN', null);
+  assert.equal(p.gateCloses, '10:25');
+  // 20 + 5 + 15 gång + 10 pass = 50 min före avgång.
+  assert.equal(p.atSecurity, '09:55');
+  assert.equal(p.passport, 10);
+  assert.equal(p.atBagDrop, null);
+  const b = gatePlan(f, 'ARN', 10, { bags: true });
+  assert.equal(b.atSecurity, '09:45');
+  assert.equal(b.bagDropCloses, '10:00');
+  // Inlämningen stänger 10:00, men för att hinna till security 09:45 behövs väskan lämnad 09:30.
+  assert.equal(b.atBagDrop, '09:30');
+});
+
+test('Schengen: inget pass, och bagagets stopptid per typ av flyg', () => {
+  const cph = flight({ placeIata: 'CPH', terminal: '5', scheduledAt: '2026-12-04T10:45', expectedAt: '2026-12-04T10:45' });
+  assert.equal(outsideSchengen(cph), false);
+  assert.equal(gatePlan(cph, 'ARN').atSecurity, '10:05');
+  assert.equal(outsideSchengen({ ...cph, placeIata: 'XXX', nonSchengen: true }), true);
+  assert.equal(outsideSchengen({ ...cph, placeIata: 'LHR', domestic: true }), false);
+  assert.equal(bagDropBefore({ domestic: true }), 30);
+  assert.equal(bagDropBefore({ placeIata: 'CPH' }), 45);
+  assert.equal(bagDropBefore({ placeIata: 'JFK' }), 60);
+  assert.equal(bagDropBefore({ airlineIata: 'FR', placeIata: 'STN' }), 40);
 });

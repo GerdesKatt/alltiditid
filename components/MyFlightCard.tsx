@@ -6,6 +6,8 @@ import type { MyFlight } from '../lib/myFlight';
 import { airportByIata } from '../lib/flights.mjs';
 import { gatePlan, gateStage, queueNowFor, typicalQueueFor } from '../lib/gateTime.mjs';
 import { parseStockholm, stockholmMinute } from '../lib/sweTime.mjs';
+import { BAG_PREF_EVENT, loadBagPref, storeBagPref } from '../lib/bagPref';
+import { securityExplanation } from '../lib/gatePlanText';
 import { clock, earlierNotice, steadyNext, type Steady } from '../lib/leaveBy.mjs';
 import { flightStatus, useLang } from '../lib/i18n';
 import { parseLocal } from '../lib/lineFormat';
@@ -93,16 +95,25 @@ export default function MyFlightCard({ saved, now, onRemove }: { saved: MyFlight
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [needTypical, saved.airport, day, terminal]);
   const usingTypical = queueNow === null && !soon && typical !== null;
-  const plan = f ? gatePlan(f, saved.airport, queueNow ?? (usingTypical ? typical : null)) : null;
+  const [bags, setBags] = useState(false);
+  useEffect(() => {
+    const sync = () => setBags(loadBagPref());
+    sync();
+    window.addEventListener(BAG_PREF_EVENT, sync);
+    return () => window.removeEventListener(BAG_PREF_EVENT, sync);
+  }, []);
+  const plan = f ? gatePlan(f, saved.airport, queueNow ?? (usingTypical ? typical : null), { bags }) : null;
+  // Med väska är den stora tiden när väskan senast ska lämnas, så länge inlämningen är öppen.
+  const bagsFirst = Boolean(plan?.atBagDropAt && stockholmMinute(now) <= plan.atBagDropAt);
   // Samma regel som Hämta och Min resa (lib/leaveBy.mjs): en tidigare tid direkt, en senare
   // först när den legat fast i två hämtningar, ingen skillnad under 3 min.
-  const candidate = plan ? parseStockholm(plan.atSecurityAt) : null;
+  const candidate = plan ? parseStockholm(bagsFirst ? plan.atBagDropAt! : plan.atSecurityAt) : null;
   const [steady, setSteady] = useState<Steady | null>(null);
   const queueReady = !airport?.waitTimes || !f || (soon ? queuesSettled : typicalSettled);
   useEffect(() => {
     if (candidate !== null && queueReady) setSteady((s) => steadyNext(s, candidate, Date.now()));
   }, [candidate, queueReady]);
-  const atSecurity = steady ? clock(steady.shownMs) : plan?.atSecurity || '';
+  const atSecurity = steady ? clock(steady.shownMs) : (bagsFirst ? plan?.atBagDrop : plan?.atSecurity) || '';
   const earlier = earlierNotice(steady, now);
   const gateStatus = f ? flightStatus(f.gateText, lang) : '';
   // Samma regel som på Flyg: ingen security-tid som redan passerat (UX-revisionen, fynd 1).
@@ -184,7 +195,7 @@ export default function MyFlightCard({ saved, now, onRemove }: { saved: MyFlight
             </>
           ) : plan ? (
             <>
-              <p style={{ ...label, margin: '10px 0 0' }}>{t('Var vid security senast', 'Be at security by')}</p>
+              <p style={{ ...label, margin: '10px 0 0' }}>{bagsFirst ? t('Lämna väskan senast', 'Drop your bag by') : t('Var vid security senast', 'Be at security by')}</p>
               <p style={{ ...bigLine, margin: '2px 0 0' }}>{atSecurity}</p>
               <div style={{ margin: '8px 0 0', paddingTop: '8px', borderTop: `1px solid ${colors.text}`, fontSize: 'var(--fs-2)' }}>
                 {f.status === 'delayed' ? (
@@ -202,13 +213,14 @@ export default function MyFlightCard({ saved, now, onRemove }: { saved: MyFlight
                   {gateStatus && gateStatus !== `Gate ${f.gate}` ? `${gateStatus} · ` : ''}
                   {t('Boarding ca', 'Boarding ~')} {plan.boarding} · {t('gaten stänger ca', 'gate closes ~')} {plan.gateCloses}
                 </div>
+                {bagsFirst ? <div style={{ fontWeight: 700 }}>{t(`Sedan vid security senast ${plan.atSecurity}.`, `Then at security by ${plan.atSecurity}.`)}</div> : null}
                 <div style={{ color: colors.textDim }}>
-                  {plan.queue !== null && usingTypical
-                    ? t(`Med ${plan.queue} min kötid, som det brukar vara då, och ${plan.walkMin}–${plan.walkMax} min till gaten. Uppskattat.`, `With ${plan.queue} min at security, as it usually is then, and ${plan.walkMin}–${plan.walkMax} min to the gate. Estimated.`)
-                    : plan.queue !== null
-                    ? t(`Med ${plan.queue} min kötid just nu och ${plan.walkMin}–${plan.walkMax} min till gaten. Uppskattat.`, `With the queue now (${plan.queue} min) and ${plan.walkMin}–${plan.walkMax} min to the gate. Estimated.`)
-                    : t(`Med ${plan.walkMin}–${plan.walkMax} min till gaten; kötiden räknas in närmare avgång. Uppskattat.`, `With ${plan.walkMin}–${plan.walkMax} min to the gate; the queue is added closer to departure. Estimated.`)}
+                  {securityExplanation(plan, usingTypical, t, t('Kötiden räknas in närmare avgång.', 'The queue is added closer to departure.'))}
                 </div>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '10px', minHeight: '44px', marginTop: '4px', fontWeight: 700, cursor: 'pointer' }}>
+                  <input type="checkbox" checked={bags} onChange={(e) => storeBagPref(e.target.checked)} style={{ width: '22px', height: '22px', margin: 0, accentColor: 'currentColor' }} />
+                  {t('Jag ska checka in väska', "I'm checking a bag")}
+                </label>
               </div>
             </>
           ) : null}
