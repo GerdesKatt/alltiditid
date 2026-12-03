@@ -9,3 +9,9 @@ export function flightMatches(f: import('./types').Flight, query: string): boole
 export function datesToFetch(nowMs: number): string[];
 export const LATER_DAY_CACHE_SECONDS: number;
 export function dayHeading(day: string, today: string, lang?: 'sv' | 'en'): string;
+export const FLIGHT_DAYS_AHEAD: number;
+export function flightDays(today: string, ahead?: number): string[];
+export function futureFlightDay(date: string | null | undefined, today: string): string | null;
+export function utcDatesForDay(date: string): string[];
+export function flightsOnDay<T extends { scheduledAt?: string; expectedAt?: string }>(flights: T[], date: string): T[];
+export function dayChip(day: string, today: string, lang?: 'sv' | 'en'): string;

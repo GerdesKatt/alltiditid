@@ -200,3 +200,48 @@ test('dayHeading: rubrik för morgondagen och senare dagar, ingen för i dag', a
   assert.equal(dayHeading('2027-01-01', '2026-12-31', 'en'), 'Tomorrow, Friday 1 January');
   assert.equal(dayHeading('2026-12-05', '2026-12-03'), 'Lördag 5 december');
 });
+
+test('dagväljaren: en vecka fram, kommande dag valideras och filtreras på svensk dag', async () => {
+  const { flightDays, futureFlightDay, utcDatesForDay, flightsOnDay, dayChip } = await import('../lib/flights.mjs');
+  const days = flightDays('2026-12-03');
+  assert.equal(days.length, 7);
+  assert.equal(days.at(-1), '2026-12-09');
+  assert.deepEqual(days.slice(0, 3).map((d) => dayChip(d, '2026-12-03')), ['I dag', 'I morgon', 'Lör 5']);
+  assert.equal(futureFlightDay('2026-12-09', '2026-12-03'), '2026-12-09');
+  assert.equal(futureFlightDay('2026-12-10', '2026-12-03'), null);
+  assert.equal(futureFlightDay('2026-12-03', '2026-12-03'), null);
+  assert.equal(futureFlightDay('x', '2026-12-03'), null);
+  assert.deepEqual(utcDatesForDay('2027-01-01'), ['2026-12-31', '2027-01-01']);
+  const fl = [{ scheduledAt: '2026-12-04T23:50', expectedAt: '2026-12-05T00:20' }, { scheduledAt: '2026-12-05T00:10' }];
+  assert.equal(flightsOnDay(fl, '2026-12-04').length, 1);
+  assert.equal(flightsOnDay(fl, '2026-12-05').length, 1);
+});
+
+test('API: vald kommande dag hämtar två UTC-datum och visar bara den dagen', async () => {
+  const realFetch = globalThis.fetch;
+  const urls = [];
+  globalThis.fetch = async (u) => {
+    urls.push(String(u));
+    const date = String(u).split('/').pop();
+    return new Response(
+      JSON.stringify({ Flights: [flight('SK9', 0, { DepartureTime: { ScheduledUtc: `${date}T10:00:00Z`, EstimatedUtc: null } })] }),
+      { headers: { 'content-type': 'application/json' } }
+    );
+  };
+  try {
+    const { stockholmDay } = await import('../lib/sweTime.mjs');
+    const day = new Date(Date.parse(`${stockholmDay(Date.now())}T12:00:00Z`) + 3 * 86400000).toISOString().slice(0, 10);
+    const res = await onRequest({
+      request: new Request(`https://alltiditid.se/api/trafik?action=flights&airport=GOT&direction=departures&date=${day}`),
+      env: { SWEDAVIA_FLIGHTINFO_KEY: 'k' },
+      waitUntil() {},
+    });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.date, day);
+    assert.equal(urls.length, 2);
+    assert.ok(body.flights.length >= 1 && body.flights.every((f) => f.scheduledAt.startsWith(day)));
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

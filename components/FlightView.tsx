@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import type { BoardDirection, Flight, SecurityQueue } from '../lib/types';
-import { AIRPORTS, airportByIata, dayHeading, flightMatches, otherAirports } from '../lib/flights.mjs';
+import { AIRPORTS, airportByIata, dayChip, dayHeading, flightDays, flightMatches, futureFlightDay, otherAirports } from '../lib/flights.mjs';
 import { parseLocal } from '../lib/lineFormat';
 import DirectionToggle from './DirectionToggle';
 import QueueForecast from './QueueForecast';
@@ -88,6 +88,10 @@ export default function FlightView({ initialAirport }: Props) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [retryTick, setRetryTick] = useState(0);
+  // Dagväljaren: null är tavlan för i dag (och i morgon), annars en dag upp till en vecka fram.
+  const [pickedDay, setPickedDay] = useState<string | null>(null);
+  const today = stockholmMinute(now).slice(0, 10);
+  const day = futureFlightDay(pickedDay, today);
   const [ready, setReady] = useState(false);
   // "Övriga flygplatser": Avinors 42 utanför Oslo, i en lista med sök i stället för i raden.
   const [othersOpen, setOthersOpen] = useState(false);
@@ -119,7 +123,7 @@ export default function FlightView({ initialAirport }: Props) {
     setFlights([]);
     setOpenId(null);
     function load() {
-      fetch(`/api/trafik?action=flights&airport=${airport}&direction=${direction}`)
+      fetch(`/api/trafik?action=flights&airport=${airport}&direction=${direction}${day ? `&date=${day}` : ''}`)
         .then(async (res) => ({ ok: res.ok, data: await res.json() }))
         .then(({ ok, data }) => {
           if (!active) return;
@@ -148,7 +152,7 @@ export default function FlightView({ initialAirport }: Props) {
       active = false;
       clearInterval(timer);
     };
-  }, [ready, airport, direction, retryTick]);
+  }, [ready, airport, direction, retryTick, day]);
 
   const hasQueues = Boolean(airportByIata(airport)?.waitTimes);
   useEffect(() => {
@@ -368,6 +372,43 @@ export default function FlightView({ initialAirport }: Props) {
         />
       </div>
 
+      <div
+        role="group"
+        aria-label={t('Dag', 'Day')}
+        className="chip-scroll"
+        style={{ display: 'flex', gap: '2px 16px', marginBottom: '10px', overflowX: 'auto', paddingBottom: '2px' }}
+      >
+        {flightDays(today).map((d) => {
+          const active = (day || today) === d;
+          return (
+            <button
+              key={d}
+              type="button"
+              aria-pressed={active}
+              aria-label={d === today ? undefined : dayHeading(d, today, lang)}
+              onClick={() => setPickedDay(d === today ? null : d)}
+              style={{
+                minHeight: '44px',
+                padding: '0',
+                border: 'none',
+                borderRadius: 0,
+                backgroundColor: 'transparent',
+                color: active ? colors.text : colors.textDim,
+                boxShadow: active ? `inset 0 -2px 0 ${colors.text}` : 'none',
+                fontFamily: 'inherit',
+                fontSize: 'var(--fs-2)',
+                fontWeight: active ? 800 : 700,
+                cursor: 'pointer',
+                flexShrink: 0,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {dayChip(d, today, lang)}
+            </button>
+          );
+        })}
+      </div>
+
       {queues.length ? (
         <div
           aria-label={t('Kötider i säkerhetskontrollen', 'Security queue times')}
@@ -485,7 +526,7 @@ export default function FlightView({ initialAirport }: Props) {
         <div style={{ ...emptyState, minHeight: '100svh' }}>{t('Hämtar flyg…', 'Loading flights…')}</div>
       ) : shown.length === 0 ? (
         <div style={emptyState}>
-          {filter ? t('Inga flyg matchar filtret.', 'No flights match the filter.') : t('Inga fler flyg i dag eller i morgon.', 'No more flights today or tomorrow.')}
+          {filter ? t('Inga flyg matchar filtret.', 'No flights match the filter.') : day ? t('Inga flyg den dagen.', 'No flights that day.') : t('Inga fler flyg i dag eller i morgon.', 'No more flights today or tomorrow.')}
         </div>
       ) : (
         // Samma radmönster som tavlan: tunna linjer mellan raderna, inga kort.
