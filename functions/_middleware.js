@@ -10,6 +10,8 @@
 //    källa (lib/shortLink.mjs).
 // 4. En Hämta-länk (/hamta?tag=…&n=Lund%20C) får stationens namn i titeln, men aldrig ett
 //    klockslag: förhandsvisningen cachas och tiden blir snabbt fel (lib/pickupMeta.mjs).
+// 5. Svar från /api/ får X-Robots-Tag: noindex. Google får läsa tavlan när den visar en
+//    hållplatssida (app/robots.ts), men JSON-svaren ska aldrig synas i sökresultaten.
 
 import { shortLinkTarget } from '../lib/shortLink.mjs';
 import { pickupMeta } from '../lib/pickupMeta.mjs';
@@ -62,6 +64,11 @@ export async function onRequest(context) {
   }
 
   const response = await context.next();
+  if (url.pathname.startsWith('/api/')) {
+    const headers = new Headers(response.headers);
+    headers.set('X-Robots-Tag', 'noindex');
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+  }
   if (request.method === 'GET' && (url.pathname === '/hamta' || url.pathname === '/hamta/')) {
     const meta = pickupMeta(url);
     if (!meta || !(response.headers.get('Content-Type') || '').includes('text/html')) return response;
