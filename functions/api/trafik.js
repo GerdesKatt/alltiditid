@@ -1,7 +1,7 @@
 import { flightCacheSeconds } from '../../lib/flightRefresh.mjs';
 import { saysSomething } from '../../lib/disruptionText.mjs';
 import { historyRows, saveHistory } from '../../lib/history.mjs';
-import { airportByIata, datesToFetch, flightBoard, normalizeFlight, pick as pickField, waitTimes } from '../../lib/flights.mjs';
+import { LATER_DAY_CACHE_SECONDS, airportByIata, datesToFetch, flightBoard, normalizeFlight, pick as pickField, waitTimes } from '../../lib/flights.mjs';
 import { AVINOR_AIRLINE_NAMES, AVINOR_AIRPORT_NAMES, AVINOR_FLIGHTS, avinorBoard, parseNames } from '../../lib/avinor.mjs';
 import { countDepartures, departuresByHour, typicalDay } from '../../lib/queueForecast.mjs';
 import { departureRows, latestQueues, logDepartures, logQueues, queueRows } from '../../lib/queueLog.mjs';
@@ -3714,8 +3714,23 @@ async function handleFlights(url, env, context) {
   const fresh = await cacheGet(freshKey);
   if (fresh) return fresh;
 
-  const dates = datesToFetch(Date.now());
-  for (const _ of dates) {
+  // I dag hämtas vid varje uppdatering; morgondagen sparas en timme (LATER_DAY_CACHE_SECONDS),
+  // så att det extra dygnet bara kostar ett anrop i timmen per tavla hos Swedavia.
+  const [today, ...later] = datesToFetch(Date.now());
+  const dayKey = (date) => cacheKeyFor('flyg-dag', airport.iata, direction, date);
+  const laterBodies = await Promise.all(
+    later.map(async (date) => {
+      const hit = await cacheGet(dayKey(date));
+      if (!hit) return null;
+      try {
+        return await hit.json();
+      } catch {
+        return null;
+      }
+    })
+  );
+  const toFetch = [today, ...later.filter((_, i) => !laterBodies[i])];
+  for (const _ of toFetch) {
     if (!(await allowCall(env, 'swedavia-flightinfo', FLIGHT_CALLS_PER_DAY))) {
       return staleOr(staleKey, { error: 'Flygtiderna uppdateras igen senare.' }, 503);
     }
@@ -3723,9 +3738,17 @@ async function handleFlights(url, env, context) {
 
   let bodies;
   try {
-    bodies = await Promise.all(
-      dates.map((date) => swedaviaGet(`/flightinfo/v2/${airport.iata}/${direction}/${date}`, key))
+    const fetched = await Promise.all(
+      toFetch.map((date) => swedaviaGet(`/flightinfo/v2/${airport.iata}/${direction}/${date}`, key))
     );
+    for (let i = 1; i < toFetch.length; i++) {
+      await cachePut(
+        dayKey(toFetch[i]),
+        new Response(JSON.stringify(fetched[i]), { headers: { 'Cache-Control': `max-age=${LATER_DAY_CACHE_SECONDS}` } }),
+        context
+      );
+    }
+    bodies = [...fetched, ...laterBodies.filter(Boolean)];
   } catch {
     return staleOr(staleKey, { error: 'Kunde inte hämta flygen från Swedavia just nu.' }, 502);
   }
@@ -3759,6 +3782,8 @@ async function handleFlights(url, env, context) {
 // Avinor: ingen nyckel och ingen kvot, men villkoren ber om högst ett anrop var 3:e
 // minut och att vi cachar, så att besökarna aldrig frågar Avinor direkt.
 const AVINOR_CACHE_SECONDS = 180;
+/** Timmar framåt från Avinor (högst 744). 48 h täcker hela morgondagen även sent på kvällen. */
+const AVINOR_HOURS_AHEAD = 48;
 const AVINOR_NAMES_SECONDS = 24 * 3600;
 
 async function avinorText(url) {
@@ -3813,7 +3838,7 @@ async function handleAvinorFlights(airport, direction, context) {
   let names;
   try {
     [xml, names] = await Promise.all([
-      avinorText(`${AVINOR_FLIGHTS}?airport=${airport.iata}&direction=${direction === 'arrivals' ? 'A' : 'D'}&TimeFrom=1&TimeTo=24`),
+      avinorText(`${AVINOR_FLIGHTS}?airport=${airport.iata}&direction=${direction === 'arrivals' ? 'A' : 'D'}&TimeFrom=1&TimeTo=${AVINOR_HOURS_AHEAD}`),
       avinorNames(context),
     ]);
   } catch {

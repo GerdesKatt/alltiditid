@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import type { BoardDirection, Flight, SecurityQueue } from '../lib/types';
-import { AIRPORTS, airportByIata, flightMatches, otherAirports } from '../lib/flights.mjs';
+import { AIRPORTS, airportByIata, dayHeading, flightMatches, otherAirports } from '../lib/flights.mjs';
 import { parseLocal } from '../lib/lineFormat';
 import DirectionToggle from './DirectionToggle';
 import QueueForecast from './QueueForecast';
@@ -485,14 +485,24 @@ export default function FlightView({ initialAirport }: Props) {
         <div style={{ ...emptyState, minHeight: '100svh' }}>{t('Hämtar flyg…', 'Loading flights…')}</div>
       ) : shown.length === 0 ? (
         <div style={emptyState}>
-          {filter ? t('Inga flyg matchar filtret.', 'No flights match the filter.') : t('Inga fler flyg i dag.', 'No more flights today.')}
+          {filter ? t('Inga flyg matchar filtret.', 'No flights match the filter.') : t('Inga fler flyg i dag eller i morgon.', 'No more flights today or tomorrow.')}
         </div>
       ) : (
         // Samma radmönster som tavlan: tunna linjer mellan raderna, inga kort.
         <ul style={{ display: 'flex', flexDirection: 'column', listStyle: 'none', margin: 0, padding: 0, borderTop: `1px solid ${colors.text}` }}>
-          {shown.map((f) => (
+          {shown.map((f, i) => {
+            // Tavlan visar i dag och i morgon: en rubrik där en ny dag börjar.
+            const day = (f.expectedAt || f.scheduledAt || '').slice(0, 10);
+            const prev = i > 0 ? (shown[i - 1].expectedAt || shown[i - 1].scheduledAt || '').slice(0, 10) : stockholmMinute(now).slice(0, 10);
+            const heading = day !== prev ? dayHeading(day, stockholmMinute(now).slice(0, 10), lang) : '';
+            return (
+            <React.Fragment key={f.id}>
+            {heading && (
+              <li style={{ ...labelStyle, padding: '18px 0 8px', borderBottom: `1px solid ${colors.text}` }}>
+                <h3 style={{ font: 'inherit', margin: 0 }}>{heading}</h3>
+              </li>
+            )}
             <FlightRow
-              key={f.id}
               flight={f}
               arrivals={arrivals}
               now={now}
@@ -501,7 +511,9 @@ export default function FlightView({ initialAirport }: Props) {
               queues={queues.filter((q) => !f.terminal || !q.terminal || q.terminal === f.terminal)}
               airport={airport}
             />
-          ))}
+            </React.Fragment>
+            );
+          })}
         </ul>
       )}
 

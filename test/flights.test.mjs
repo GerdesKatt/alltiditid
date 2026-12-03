@@ -186,3 +186,17 @@ test('Utgång blir gate, och en motsägande Beräknad-text visas inte', () => {
   assert.equal(f.statusText, undefined);
   assert.deepEqual(f.remarks, ['Gate stängd']);
 });
+
+test('datesToFetch: alltid i dag och i morgon, så att tavlan visar minst ett dygn framåt', async () => {
+  const { datesToFetch } = await import('../lib/flights.mjs');
+  assert.deepEqual(datesToFetch(Date.UTC(2026, 11, 3, 8, 0)), ['2026-12-03', '2026-12-04']);
+  assert.deepEqual(datesToFetch(Date.UTC(2026, 11, 31, 22, 30)), ['2026-12-31', '2027-01-01']);
+});
+
+test('dayHeading: rubrik för morgondagen och senare dagar, ingen för i dag', async () => {
+  const { dayHeading } = await import('../lib/flights.mjs');
+  assert.equal(dayHeading('2026-12-03', '2026-12-03'), '');
+  assert.equal(dayHeading('2026-12-04', '2026-12-03'), 'I morgon, fredag 4 december');
+  assert.equal(dayHeading('2027-01-01', '2026-12-31', 'en'), 'Tomorrow, Friday 1 January');
+  assert.equal(dayHeading('2026-12-05', '2026-12-03'), 'Lördag 5 december');
+});

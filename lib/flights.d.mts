@@ -6,3 +6,6 @@ export function otherAirports(query?: string): Airport[];
 export function utcToLocal(utc: string | null | undefined): string;
 export function foldSearch(s: string | null | undefined): string;
 export function flightMatches(f: import('./types').Flight, query: string): boolean;
+export function datesToFetch(nowMs: number): string[];
+export const LATER_DAY_CACHE_SECONDS: number;
+export function dayHeading(day: string, today: string, lang?: 'sv' | 'en'): string;
