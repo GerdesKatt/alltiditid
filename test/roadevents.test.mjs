@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  delayAlong,
   distanceToLine,
   eventsAlong,
+  flowDelayAlong,
   parseSituations,
-  parseTravelTimes,
+  parseTrafficFlow,
+  projectOnLine,
   routeLine,
   thinLine,
   wktLine,
@@ -105,21 +106,73 @@ test('en händelse som är en linje räknas om någon del ligger på rutten', ()
   assert.equal(eventsAlong(ROUTE, events).length, 1);
 });
 
-test('kö: extra minuter på mätta sträckor som rutten följer, null utan mätning', () => {
-  const segs = parseTravelTimes([
-    { Id: '1', Name: 'Lund–Malmö', TravelTime: 900, FreeFlowTravelTime: 600, Geometry: { WGS84: `LINESTRING (${ROUTE[2].lon} ${ROUTE[2].lat}, ${mid.lon} ${mid.lat}, ${ROUTE[18].lon} ${ROUTE[18].lat})` } },
-    { Id: '2', TravelTime: 900, FreeFlowTravelTime: 600, Geometry: { WGS84: 'LINESTRING (18.0 59.3, 18.1 59.4)' } },
-    { Id: '3', TravelTime: 'x', FreeFlowTravelTime: 600, Geometry: { WGS84: 'LINESTRING (13 55, 13.1 55.1)' } },
-    { Id: '4', Deleted: true, TravelTime: 900, FreeFlowTravelTime: 600, Geometry: { WGS84: 'LINESTRING (13 55, 13.1 55.1)' } },
-  ]);
-  assert.equal(segs.length, 2);
-  assert.deepEqual(delayAlong(ROUTE, segs), { minutes: 5, segments: 1 });
-  assert.equal(delayAlong(ROUTE, [segs[1]]), null);
+const FLOW_TIME = new Date(NOW - 2 * 60_000).toISOString();
+function lane(at, over = {}) {
+  return {
+    SiteId: over.SiteId ?? 1,
+    MeasurementTime: FLOW_TIME,
+    VehicleType: 'anyVehicle',
+    VehicleFlowRate: 1200,
+    AverageVehicleSpeed: 20,
+    MeasurementSide: 'southWestBound',
+    Geometry: { WGS84: `POINT (${at.lon} ${at.lat})` },
+    ...over,
+  };
+}
+
+test('detektorer: flödesviktad fart per plats och riktning, gamla mätningar och cyklar bort', () => {
+  const sites = parseTrafficFlow(
+    [
+      lane(mid, { SiteId: 7, VehicleFlowRate: 600, AverageVehicleSpeed: 30 }),
+      lane(mid, { SiteId: 7, VehicleFlowRate: 600, AverageVehicleSpeed: 70 }),
+      lane(mid, { SiteId: 8, MeasurementSide: 'northEastBound' }),
+      lane(ROUTE[3], { SiteId: 9, VehicleFlowRate: 0, AverageVehicleSpeed: 0 }),
+      lane(ROUTE[4], { SiteId: 10, MeasurementTime: new Date(NOW - 60 * 60_000).toISOString() }),
+      lane(ROUTE[5], { SiteId: 11, VehicleType: 'bicycle' }),
+      { SiteId: 12, Geometry: { WGS84: 'inget' } },
+    ],
+    NOW
+  );
+  assert.equal(sites.length, 3);
+  assert.equal(sites.find((s) => s.id === '7').kmh, 50);
+  assert.equal(sites.find((s) => s.id === '9').kmh, null);
 });
 
-test('restider i minuter känns igen på farten', () => {
-  const [seg] = parseTravelTimes([{ Id: 'm', TravelTime: 12, FreeFlowTravelTime: 10, Length: 12000, Geometry: { WGS84: 'LINESTRING (13 55, 13.1 55.1)' } }]);
-  assert.equal(seg.extraSec, 120);
+test('färdriktning och läge på rutten', () => {
+  const pr = projectOnLine(mid, ROUTE);
+  assert.ok(pr.dist < 1);
+  assert.ok(pr.bearing > 200 && pr.bearing < 250, `bäring ${pr.bearing}`);
+  assert.ok(pr.along > 7000 && pr.along < 9000);
+});
+
+test('kö: extra minuter ur detektorernas fart i rätt riktning, null utan detektor', () => {
+  const sites = parseTrafficFlow(
+    [
+      lane(ROUTE[5], { SiteId: 1 }),
+      lane(mid, { SiteId: 2 }),
+      lane(ROUTE[15], { SiteId: 3 }),
+      // Motsatt körbana: kö där påverkar inte oss.
+      lane(ROUTE[12], { SiteId: 4, MeasurementSide: 'northEastBound', AverageVehicleSpeed: 5 }),
+      // Fritt flöde räknas som mätt men ger ingen kö.
+      lane(ROUTE[18], { SiteId: 5, AverageVehicleSpeed: 85 }),
+      // Långt bort.
+      lane({ lat: 59.3, lon: 18.0 }, { SiteId: 6 }),
+    ],
+    NOW
+  );
+  // Tre platser à 1 000 m i 20 km/h mot 80 km/h: 3 × 135 s ≈ 7 min.
+  assert.deepEqual(flowDelayAlong(ROUTE, sites), { minutes: 7, segments: 4 });
+  assert.equal(flowDelayAlong(ROUTE, sites.filter((s) => s.id === '6')), null);
+  assert.deepEqual(flowDelayAlong(ROUTE, sites.filter((s) => s.id === '5')), { minutes: 0, segments: 1 });
+});
+
+test('detektorer tätt intill varandra delar på vägen', () => {
+  const near = { lat: mid.lat - 0.0005, lon: mid.lon - 0.00096 };
+  const sites = parseTrafficFlow([lane(mid, { SiteId: 1 }), lane(near, { SiteId: 2 })], NOW);
+  const d = flowDelayAlong(ROUTE, sites);
+  // Två detektorer nära varandra ger mindre än två hela kilometer kö.
+  assert.equal(d.segments, 2);
+  assert.ok(d.minutes <= 4);
 });
 
 test('Geoapifys geometri och utglesning', () => {
@@ -148,17 +201,10 @@ test('action=drive lägger till kö och händelser från Trafikverket', async ()
       );
     }
     const body = String(init && init.body);
-    if (body.includes('TravelTimeRoute')) {
-      return new Response(
-        JSON.stringify({
-          RESPONSE: {
-            RESULT: [
-              { TravelTimeRoute: [{ Id: '1', TravelTime: 900, FreeFlowTravelTime: 600, Geometry: { WGS84: `LINESTRING (${ROUTE[2].lon} ${ROUTE[2].lat}, ${mid.lon} ${mid.lat}, ${ROUTE[18].lon} ${ROUTE[18].lat})` } }] },
-            ],
-          },
-        }),
-        { status: 200 }
-      );
+    if (body.includes('TrafficFlow')) {
+      const fresh = new Date(Date.now() - 60_000).toISOString();
+      const rows = [ROUTE[5], mid, ROUTE[15]].map((at, i) => ({ ...lane(at, { SiteId: i }), MeasurementTime: fresh }));
+      return new Response(JSON.stringify({ RESPONSE: { RESULT: [{ TrafficFlow: rows }] } }), { status: 200 });
     }
     const end = new Date(Date.now() + 3600_000).toISOString();
     const start = new Date(Date.now() - 3600_000).toISOString();
@@ -176,7 +222,7 @@ test('action=drive lägger till kö och händelser från Trafikverket', async ()
     const body = await res.json();
     assert.equal(res.status, 200);
     assert.equal(body.minutes, 18);
-    assert.equal(body.delayMin, 5);
+    assert.equal(body.delayMin, 7);
     assert.equal(body.traffic, true);
     assert.equal(body.events.length, 1);
     assert.equal(body.events[0].kind, 'accident');
