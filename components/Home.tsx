@@ -47,8 +47,7 @@ const label: React.CSSProperties = {
   fontStretch: 'var(--stretch-wide)',
   fontSize: 'var(--fs-1)',
   fontWeight: 700,
-  letterSpacing: '0.06em',
-  textTransform: 'uppercase',
+  letterSpacing: '0.01em',
   color: colors.textDim,
 };
 
@@ -99,7 +98,7 @@ export default function Home({ stops, ready = true, now, onOpenStop, onOpenTrain
         }
         setPosError('');
       })
-      .catch(() => setPosError(t('Kunde inte hämta hållplatser just nu.', 'Could not load stops right now.')))
+      .catch(() => setPosError(t('Hållplatserna laddar inte just nu. Sök i fältet ovanför.', "Stops aren't loading right now. Use the search above.")))
       .finally(() => setLocating(false));
   }
   // Linjer och riktningar som redan syns under Dina hållplatser: visas inte igen under Nära dig.
@@ -115,7 +114,7 @@ export default function Home({ stops, ready = true, now, onOpenStop, onOpenTrain
   function locate() {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       setDenied(true);
-      setPosError(t('Webbläsaren kan inte ge din position.', 'Your browser cannot give your location.'));
+      setPosError(t('Webbläsaren ger ingen position. Skriv var du är i stället.', "Your browser won't share your location. Type where you are instead."));
       return;
     }
     setLocating(true);
@@ -131,7 +130,7 @@ export default function Home({ stops, ready = true, now, onOpenStop, onOpenTrain
         })
           .then((res) => res.json())
           .then((data) => setNearby(Array.isArray(data.stops) ? (data.stops as Nearby[]) : []))
-          .catch(() => setPosError(t('Kunde inte hämta hållplatser nära dig.', 'Could not load stops near you.')))
+          .catch(() => setPosError(t('Hållplatserna nära dig laddar inte just nu. Sök i fältet ovanför.', "Stops near you aren't loading right now. Use the search above.")))
           .finally(() => setLocating(false));
       },
       (err) => {
@@ -300,14 +299,14 @@ export default function Home({ stops, ready = true, now, onOpenStop, onOpenTrain
         <section aria-label={t('Om appen', 'About the app')} style={{ margin: '0 0 16px' }}>
           <p style={{ margin: 0, fontWeight: 700, fontSize: 'var(--fs-5)', lineHeight: 1.25, color: colors.text }}>
             {t(
-              'Nästa avgång, förseningar och om du hinner bytet.',
-              'Your next departure, delays and whether you make the connection.'
+              'Se om du hinner. Innan du springer.',
+              "See if you'll make it. Before you run."
             )}
           </p>
           <p style={{ margin: '6px 0 0', fontSize: 'var(--fs-2)', lineHeight: 1.5, color: colors.textDim }}>
             {t(
-              'Realtid för hela Sverige: lokalt, regionalt och flyg. Hållplatser du tittar på hamnar här, så att de syns direkt nästa gång.',
-              "Real time for all of Sweden: local, regional and flights. Stops you look at appear here, so they show right away next time."
+              'Realtid för hela Sverige: lokalt, regionalt och flyg. Dina hållplatser hamnar här.',
+              'Real time for all of Sweden: local, regional and flights. Your stops show up here.'
             )}
           </p>
         </section>
@@ -385,9 +384,10 @@ export default function Home({ stops, ready = true, now, onOpenStop, onOpenTrain
           ) : (
           <>
           <ul style={list}>
-            {mine.map((s) => (
+            {mine.map((s, i) => (
               <StopRow
                 key={s.id}
+                first={i === 0}
                 stop={s}
                 now={now}
                 distance={distanceOf(s)}
@@ -626,7 +626,10 @@ function StopRow({
   onKeys,
   mode = 'all',
   onModes,
+  first = false,
 }: {
+  /** Din senaste hållplats: får varumärkets rosé yta, rosé = det som är ditt (varumärkespanelen 4 dec 2026). */
+  first?: boolean;
   stop: StopOption;
   now: number;
   distance: number;
@@ -638,6 +641,9 @@ function StopRow({
 }) {
   const { t, lang } = useLang();
   const [deps, setDeps] = useState<Departure[] | null>(null);
+  // Skiljer "tavlan gick inte att hämta" från "inget går": en tom rad ska aldrig se trasig ut
+  // (varumärkespanelen 4 dec 2026).
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -645,10 +651,14 @@ function StopRow({
       fetch(boardUrl(stop.id, stop.name, 'departures'))
         .then((res) => res.json())
         .then((data) => {
-          if (alive) setDeps(Array.isArray(data.departures) ? data.departures : []);
+          if (!alive) return;
+          setFailed(false);
+          setDeps(Array.isArray(data.departures) ? data.departures : []);
         })
         .catch(() => {
-          if (alive) setDeps((d) => d || []);
+          if (!alive) return;
+          setFailed(true);
+          setDeps((d) => d || []);
         });
     load();
     const timer = setInterval(load, 60_000);
@@ -694,7 +704,7 @@ function StopRow({
   return (
     // Knappen heter bara som hållplatsen; avgångarna är en egen lista som läses rad för rad
     // (ChatGPT-panelerna, fynd 9). Hela raden går ändå att trycka på: se .stop-row i globals.css.
-    <li className="stop-row" style={{ ...rowItem, padding: '12px 0' }}>
+    <li className={first ? 'stop-row hero-card' : 'stop-row'} style={first ? { padding: '12px 12px 14px', marginBottom: '4px' } : { ...rowItem, padding: '12px 0' }}>
       <button type="button" className="stop-row-open" onClick={onOpen} style={{ ...rowButton, minHeight: '44px', padding: 0 }}>
         <span style={{ display: 'flex', flex: 1, minWidth: 0, alignItems: 'baseline', gap: '10px' }}>
           <span style={{ flex: 1, minWidth: 0, fontFamily: fonts.display, fontSize: 'var(--fs-5)', fontWeight: 800, letterSpacing: '-0.015em' }}>
@@ -712,7 +722,9 @@ function StopRow({
           // Samma höjd som fyra avgångar, så att raderna under inte knuffas ned när svaret kommer (layoutskift).
           <span style={{ display: 'block', marginTop: '8px', minHeight: '8.4rem', fontSize: 'var(--fs-2)', color: colors.textDim }}>{t('Hämtar…', 'Loading…')}</span>
         ) : next.length === 0 ? (
-          <span style={{ display: 'block', marginTop: '8px', fontSize: 'var(--fs-2)', color: colors.textDim }}>{t('Tomt på tavlan just nu.', 'Nothing on the board right now.')}</span>
+          <span style={{ display: 'block', marginTop: '8px', fontSize: 'var(--fs-2)', color: colors.textDim }}>{failed
+            ? t('Tavlan laddar inte här just nu. Tryck för att öppna den.', "The board isn't loading here right now. Tap to open it.")
+            : t('Lugnt just nu. Tryck för nästa avgång.', 'Quiet right now. Tap for the next departure.')}</span>
         ) : (
           // Samma luft mellan raderna som i Linjer nära dig, och samma bricka (Nils, 28 nov).
           <ul aria-label={t(`Nästa avgångar från ${stop.name}`, `Next departures from ${stop.name}`)} style={{ listStyle: 'none', margin: '8px 0 0', padding: 0, display: 'flex', flexDirection: 'column', gap: '12px' }}>

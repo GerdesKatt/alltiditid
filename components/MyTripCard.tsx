@@ -565,8 +565,7 @@ export default function MyTripCard({
                     fontStretch: 'var(--stretch-wide)',
                     fontSize: 'var(--fs-1)',
                     fontWeight: 700,
-                    letterSpacing: '0.04em',
-                    textTransform: 'uppercase',
+                    letterSpacing: '0.01em',
                     lineHeight: 1,
                     textDecoration: 'none',
                   }}

@@ -927,8 +927,7 @@ const label: React.CSSProperties = {
   fontStretch: 'var(--stretch-wide)',
   fontSize: 'var(--fs-1)',
   fontWeight: 700,
-  letterSpacing: '0.06em',
-  textTransform: 'uppercase',
+  letterSpacing: '0.01em',
   color: colors.textDim,
 };
 
