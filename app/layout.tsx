@@ -8,7 +8,7 @@ import { PREFETCH_SCRIPT } from '../lib/prefetch';
 
 export const metadata: Metadata = {
   title: 'alltid i tid – avgångar och ankomster i realtid',
-  description: 'Koll på avgångar, ankomster och förseningar i realtid.',
+  description: 'Se om du hinner, innan du springer. alltiditid: realtid för hela Sverige, lokalt, regionalt och flyg.',
   icons: {
     icon: [
       { url: '/favicon-v7.svg', type: 'image/svg+xml' },
@@ -26,13 +26,13 @@ export const metadata: Metadata = {
     siteName: 'alltid i tid',
     url: 'https://alltiditid.se/',
     title: 'alltid i tid – nästa avgång, i realtid',
-    description: 'Realtid för hela Sverige: lokalt, regionalt och flyg. Avgångar, ankomster och förseningar.',
+    description: 'Se om du hinner. Realtid för hela Sverige: lokalt, regionalt och flyg.',
     images: [{ url: '/og-v5.png', width: 1200, height: 630, alt: 'alltid i tid: nästa avgång, i realtid' }],
   },
   twitter: {
     card: 'summary_large_image',
     title: 'alltid i tid – nästa avgång, i realtid',
-    description: 'Avgångar, ankomster och förseningar i realtid för hela Sverige.',
+    description: 'Se om du hinner. Realtid för hela Sverige: lokalt, regionalt och flyg.',
     images: ['/og-v5.png'],
   },
   appleWebApp: {

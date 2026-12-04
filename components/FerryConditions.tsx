@@ -53,7 +53,7 @@ export default function FerryConditions({ stopId }: { stopId: string }) {
 
   return (
     <section aria-label={t('Vid färjeläget', 'At the ferry berth')} style={{ marginTop: '18px', paddingTop: '14px', borderTop: `1px solid ${colors.border}` }}>
-      <h2 style={{ margin: 0, fontSize: 'var(--fs-2)', fontWeight: 700, color: colors.textDim, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+      <h2 style={{ margin: 0, fontSize: 'var(--fs-2)', fontWeight: 700, color: colors.textDim, letterSpacing: '0.01em' }}>
         {t('Vid färjeläget', 'At the ferry berth')}
       </h2>
       {data.events?.length ? (

@@ -99,15 +99,14 @@ const CLOCK_TICK_MS = 15_000;
 /** Avgångar vars förväntade tid passerats med mer än så här döljs (ms). */
 const DEPARTED_GRACE_MS = 60_000;
 
-/** Små versaler över delarna i Min resa: Sparad, Ny resa. */
+/** Små etiketter i gemener över delarna i Min resa: Sparad, Ny resa. */
 const sectionLabel: React.CSSProperties = {
   margin: '0 0 8px',
   fontFamily: 'var(--font-display)',
   fontStretch: 'var(--stretch-wide)',
   fontSize: 'var(--fs-1)',
   fontWeight: 700,
-  letterSpacing: '0.06em',
-  textTransform: 'uppercase',
+  letterSpacing: '0.01em',
   color: colors.textDim,
 };
 
@@ -1391,8 +1390,7 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
                     fontStretch: 'var(--stretch-wide)',
                     fontSize: 'var(--fs-1)',
                     fontWeight: 700,
-                    letterSpacing: '0.06em',
-                    textTransform: 'uppercase',
+                    letterSpacing: '0.01em',
                     color: colors.textDim,
                   }}
                 >
