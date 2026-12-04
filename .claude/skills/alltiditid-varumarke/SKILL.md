@@ -22,6 +22,8 @@ När designen ändras: uppdatera designboken, repots `.claude/skills/alltiditid-
 - **Slogan:** "För oss som inte kommer sent." Med punkt. Samma i sidhuvud på dator, delningsbild, annonser, Reels och slutskylt. Nils bekräftade 29 nov 2026 att den gäller överallt. Den äldre "För oss som kommer i tid." används inte längre.
 - **Budskapet efter slogan:** "Realtid för hela Sverige: lokalt, regionalt och flyg.", helst med ikonerna Lokalt / Regionalt / Flyg.
 - **Lova aldrig** "gratis", "utan konto" eller "utan reklam". Nils vill kunna ta betalt senare.
+- **Namnformer (varumärkespanelen 4 dec 2026):** "alltid i tid" i bild, ordmärke och löptext. "alltiditid" (ett ord, gemener) är enda formen för sök, handtag, hashtag och länkar: alltiditid.se, @alltiditid, #alltiditid. Skriv aldrig "Alltid i Tid", "AllTidITid" eller "alltid-i-tid".
+- **Positionering (north star):** alltid i tid är appen som säger om du hinner, så att du kan gå lugnt i stället för att springa, var du än reser i Sverige. Startsidans rubrik säger det: "Se om du hinner. Innan du springer."
 - **Känsla:** kall betong, plåsterrosa, mycket luft. Stockholms tunnelbana en tisdag klockan sju. Urbant, lugnt, självsäkert utan att vara högljutt ("Acne-likt").
 
 ## 2. Färger
@@ -52,13 +54,23 @@ En familj: **Archivo** (gratis, OFL), i appen via `@fontsource-variable/archivo`
 | `--fs-4` | 18 | 800 | Rubrik i kort |
 | `--fs-3` | 16 | 400 / 700 | Text, mål |
 | `--fs-2` | 14 | 400, smal 80 % | Undertext i täta rader |
-| `--fs-1` | 12 | 700, bred 125 % | Etiketter |
+| `--fs-1` | 12 | 700, bred 125 %, gemener | Etiketter och flikrad (inga versaler sedan 4 dec 2026) |
 
 Bara vikterna 400, 700, 800. Inga andra storlekar. Tabulära siffror. Hållplatsnamn: `--fs-title` / `--fs-title-long` (över 16 tecken).
 
 **Ordmärket:** "alltid i tid" i Archivo 800, normal bredd, tracking −0,035 em, under ett tunt streck i full bredd. Pricken över det fristående "i" är signalorange (signaturen, se 2). En rad i appen, staplat ("alltid / i tid") i annonser, ikon och slutskylt. Inga versaler.
 
 **App-ikon:** rosa ruta `#F2C4BE`, strecket 60 % upp och 1,8 % tjockt i natt, 10 % sidomarginal, 12 % mot nederkanten, namnet staplat nedtill, pricken över "i" på rad två i ljusare signalorange `#FF6B3D` (filer `-v7`), som syns bättre mot rosé och på små ikoner. Favicon (`favicon-v7.svg`): bara strecket och ett "i" med svart punkt, på hela pixlar.
+
+## 3b. De fem distinkta tillgångarna
+
+Det här är det folk ska känna igen oss på, även utan namnet. **Minst tre av fem syns i allt vi gör** (annons, inlägg, Reel, sida, delningsbild):
+
+1. **Strecket** med texten under.
+2. **Den orange pricken** över "i" (signaturen). Minst 2×2 px i alla storlekar utom favicon; i Instagramrutornas lilla ordmärke ritas den större än i proportion om den annars blir en pixel.
+3. **Rosé** `#F2C4BE` som yta: slutskylt, rosé rubrikplatta i flödesannonser, Nästa-kortet och din senaste hållplats i appen.
+4. **Rubrikformeln "X. Du Y."**: problemet, sedan du. "Bussen är sen. Inte du."
+5. **Jingeln** (se 10) i allt med ljud, även korta Stories.
 
 ## 4. Strecket och layout
 
@@ -86,7 +98,9 @@ Kort, torr, "du", aldrig utropstecken eller emojis, aldrig "hon/han". **Antyd al
 
 - I appen: "Du hinner. Gå, spring inte." · "Gå nu, så hinner du." · "Den hinner du inte. Ta nästa." · "Du har tid för en kaffe." · "Framme 18:42. I tid."
 - Godkända annonsrubriker: "Spring inte. Nästa går 08:16." · "Bussen är sen. Inte du." · "Alla tittar upp. Du går." · "Signalfel. Bussen går om 3 min." · "Om 2 min. Du är redan här." · "Pendeln 07:58. Du kliver på." · "Boarding 09:05. Du hinner." · "Tunnelbanan. Om 2 min."
-- Rubriken ska stämma med bilden. Högst cirka 5 ord / 16 tecken per rad.
+- Rubriken ska stämma med bilden, och med vad personen **gör** i den: "Spring inte" går aldrig över någon som springer. Högst cirka 5 ord / 16 tecken per rad.
+- Rubrikbank med fler godkända rubriker per trafikslag och stad: `/mnt/project-files/brand/rubrikbank.md`.
+- **Röstprinciper:** 1) Problem, sedan du. 2) Antyd alltid lösningen, med en tid eller ett verb. 3) Kort och torr: inga utropstecken, inga emojis, inga löften om pris. Även felmeddelanden i appen säger vad du kan göra ("Hållplatserna laddar inte just nu. Sök i fältet ovanför.").
 - Ordval: "kö/kötid" (aldrig "kön"), "Gate" och "security" i flygtexter, "SL" och inte entreprenören, inga sekunder ("under 2 min", sedan "Nu").
 - Nämn inte SL eller Västtrafik som om vi vore samarbetspartner.
 
@@ -126,11 +140,14 @@ Fler ansikten är välkomna, gärna icke-vita. Blanda in dem i vanliga Reels; g�
 ## 8. Annonser
 
 - **Format:** 9:16 (1080×1920) för Reels och Stories, 4:5 (1080×1350) för flöde. Håll text och ansikten utanför nedersta ~20 % och översta ~10 %.
+- **Rosé i flödet:** varje 4:5-annons har en rosé yta, antingen en rosé rubrikplatta (strecket och rubriken i natt på rosé) eller en rosé slutruta i karusellen. Typografiska annonser helt utan foto (rosé yta, strecket, svart rubrik, pricken) är godkända och tidlösa; blanda in minst var tredje.
+- **Riktiga foton före AI (från dec 2026):** fasa in Nils egna foton (`reel/riktiga/`, verkliga perronger, gärna utan ansikten) med strecket och rubriken ovanpå. Mål: hälften riktiga foton inom tre månader. AI-porträtt används tills dess, men aldrig fler nya personer i AI-stil utan att Nils ber om det.
 - **Bildstil:** skandinavisk minimalism, dämpad stadspalett, **exakt en liten signalorange detalj**, filmkorn, dokumentärt och handhållet, rusningstrafik och kaos runt ett lugnt, sympatiskt (aldrig självgott) ansikte. Inga loggor, ingen läsbar text, inga synliga telefonskärmar i fotot.
 - **Överlägget (mall `klara/v5/mall-overlagg-v4.png`, senaste exempel `klara/v5/`):** strecket, rubriken under strecket i Archivo 800 bred (112 %), betong `#ECECE8` på mörk toning; nedtill staplat ordmärke, slogan, "Realtid för hela Sverige" och ikonraden Lokalt / Regionalt / Flyg, alltiditid.se till höger.
 - **Telefonskärmar:** alltid **ljust läge**, senaste versionen av appen, statusfält fixat (5G, fulla staplar, fullt batteri). Skärmen är **statisk** i Nils POV-stillbild, inte spårad i rörelse. Skärmdumpar: `referens/skarm-*-rb.png`.
 - **Reel-struktur:** filmklipp (3,2–3,7 s var, 100 % hastighet) → telefonklipp ("Lägg den på hemskärmen.") → 0,8 s ljus övertoning → slutskylt `klara/reels/v5/slutskylt-rb-v4.png` (rosé, staplat ordmärke, slogan, Realtid för hela Sverige + ikoner, alltiditid.se). Cirka 30 s. Slutskylten och överläggets ordmärke har den orange pricken över "i" (`#FF6B3D`, signaturen).
 - **Senaste Reels:** `klara/reels/v5/` (R1–R3 `-v8`, R4 `alltiditid-reel4-nya-ansikten-v2.mp4`), samma klipp som v7 men med signaturpricken i slutskylten.
+- **Hashtags:** `#alltiditid #pendling #kollektivtrafik #realtid` (+ ort, t.ex. `#göteborg`). Aldrig `#sl`, `#västtrafik` eller andra trafikbolags namn; det ser ut som ett samarbete.
 - **Instagram:** profilbild `instagram-v2/instagram-profil-rosa-1080.png`, flöde `instagram-v2/feed/` med bildtexter (versionerna före signaturen i `feed/arkiv/fore-signatur/`). Nya inlägg: `instagram/verktyg/render-post.mjs` ritar pricken själv.
 - **Orange i bild:** fotot har sin egen lilla orange detalj (halsduk, mössa, paraply) när det går; ordmärkets prick är den fasta. Elins och Elias bilder saknar orange i fotot och ska inte göras om för det, pricken räcker.
 
@@ -157,6 +174,10 @@ Keep the person identical to the attached reference image: same face, hair and c
 - **Nivå:** hela filmen cirka −16 LUFS, toppar högst −1 dBTP, jingeln högst film +1 LU.
 - Företagskonton på Meta får bara använda Meta Sound Collection eller eget ljud.
 
+## 10b. Varumärkesfrysen
+
+Varumärkespanelen (4 dec 2026, snitt 6,6) rekommenderade: inga nya riktningar, ingen ny logotyp, ingen mer orange och inga nya identitetspaneler förrän målet 1 000 användare per vecka är nått eller 60 dagar har gått (tidigast 2 feb 2027). Rapport: https://claude.ai/artifact/P19XQv3N1MJkymtL83rUTn
+
 ## 11. Pengar och verktyg
 
 - **Pris först:** innan något som kostar (Runway, andra krediter): nämn modellen, krediter per styck och totalt, ungefär i kronor, och ett billigare alternativ. Vänta på Nils ja.
@@ -164,6 +185,10 @@ Keep the person identical to the attached reference image: same face, hair and c
 - Runway: bara utbyggnad (outpaint) och animering av Nils bilder; godkänd videomodell Kling 4.0 Flash.
 
 ## 12. Snabbkoll innan du levererar
+
+- [ ] Minst tre av de fem tillgångarna syns (strecket, pricken, rosé, "X. Du Y.", jingeln).
+- [ ] Rubriken stämmer med vad personen gör i bilden.
+- [ ] "alltiditid" i sök/handtag/hashtag, "alltid i tid" i bild. Inga trafikbolagshashtags.
 
 - [ ] Gemener "alltid i tid", slogan "För oss som inte kommer sent."
 - [ ] Bara betong, natt, rosé, sten, signal. Orange bara för varsel (UI), signaturpricken över i, eller en detalj (foto).
