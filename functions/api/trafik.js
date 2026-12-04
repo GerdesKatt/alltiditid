@@ -30,7 +30,7 @@ import { rainSoon, smhiUrls } from '../../lib/rain.mjs';
 import { weeklyStats } from '../../lib/usage.mjs';
 import { MAX_DRIVE_KM, crowKm, parseOsrmRoute, parseRoute, roundPoint } from '../../lib/drive.mjs';
 import { CAMERA_MAX_M, FERRY_EVENT_M, WEATHER_MAX_M, ferryRouteLines, nearestTo, parseCameras, parseWeather, routeForHarbor } from '../../lib/ferryRoad.mjs';
-import { delayAlong, eventsAlong, parseSituations, parseTravelTimes, routeLine, thinLine } from '../../lib/roadEvents.mjs';
+import { eventsAlong, flowDelayAlong, parseSituations, parseTrafficFlow, routeLine, thinLine } from '../../lib/roadEvents.mjs';
 import { statsHtml } from '../../lib/statsPage.mjs';
 import { conditionAlong, parseRoadConditions } from '../../lib/roadCondition.mjs';
 import { messagesForStation, parseOperativeEvents } from '../../lib/trainMessages.mjs';
@@ -4558,14 +4558,24 @@ async function fetchRoadEvents(key, context) {
   );
 }
 
-/** Restid nu mot fritt flöde på Trafikverkets mätta sträckor (Stockholm, Göteborg, Skåne). */
-async function fetchTravelTimes(key, context) {
+const TRAFFIC_FLOW_INCLUDE = ['SiteId', 'MeasurementTime', 'VehicleType', 'VehicleFlowRate', 'AverageVehicleSpeed', 'MeasurementSide', 'Geometry.WGS84'];
+
+/**
+ * Uppmätt fart vid Trafikverkets detektorer i hela landet (TrafficFlow, CC0).
+ * Ersätter TravelTimeRoute, som slutar uppdateras 2027-02-01.
+ */
+async function fetchTrafficFlow(key, context) {
   if (!key) return [];
   return cachedRoadList(
-    'traveltime-v1',
+    'trafficflow-v1',
     async () => {
-      const list = await trafikverketList(key, 'TravelTimeRoute', '<QUERY objecttype="TravelTimeRoute" schemaversion="1.5" limit="2000" />');
-      return list ? parseTravelTimes(list).map((seg) => ({ ...seg, line: thinLine(seg.line, 40) })) : null;
+      const filter = '<FILTER><GT name="MeasurementTime" value="$dateadd(-0.00:15:00)" /></FILTER>';
+      const include = TRAFFIC_FLOW_INCLUDE.map((f) => `<INCLUDE>${f}</INCLUDE>`).join('');
+      // Godtar Trafikverket inte filtret eller ett fältnamn, försök enklare.
+      const list =
+        (await trafikverketList(key, 'TrafficFlow', `<QUERY objecttype="TrafficFlow" schemaversion="1.4" limit="20000">${filter}${include}</QUERY>`)) ||
+        (await trafikverketList(key, 'TrafficFlow', '<QUERY objecttype="TrafficFlow" schemaversion="1.4" limit="20000" />'));
+      return list ? parseTrafficFlow(list, Date.now()) : null;
     },
     context
   );
@@ -4841,13 +4851,13 @@ async function handleDrive(request, env, context) {
   let checkedAt = null;
   let condition = null;
   if (tvKey && line.length > 1) {
-    const [roadEvents, travelTimes, conditions] = await Promise.all([
+    const [roadEvents, flowSites, conditions] = await Promise.all([
       fetchRoadEvents(tvKey, context),
-      fetchTravelTimes(tvKey, context),
+      fetchTrafficFlow(tvKey, context),
       fetchRoadConditions(tvKey, context),
     ]);
     events = eventsAlong(line, roadEvents);
-    delay = delayAlong(line, travelTimes);
+    delay = flowDelayAlong(line, flowSites);
     condition = conditionAlong(line, conditions);
     checkedAt = stockholmClock(Date.now());
   }
