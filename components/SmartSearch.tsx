@@ -33,6 +33,8 @@ type Row =
 export default function SmartSearch({ onOpenStop, onGoal, onOpenTrain, onOpenAirport }: Props) {
   const { t } = useLang();
   const [q, setQ] = useState('');
+  // Tipset under fältet visas bara när man står i det.
+  const [focused, setFocused] = useState(false);
   const [stops, setStops] = useState<StopOption[]>([]);
   // "Menade du …?" när sökningen inte gav någon träff (UX-revisionen, fynd 5).
   const [guesses, setGuesses] = useState<StopOption[]>([]);
@@ -180,6 +182,8 @@ export default function SmartSearch({ onOpenStop, onGoal, onOpenTrain, onOpenAir
           autoComplete="off"
           enterKeyHint="go"
           value={q}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
           onChange={(e) => {
             setQ(e.target.value);
             setActive(-1);
@@ -232,8 +236,9 @@ export default function SmartSearch({ onOpenStop, onGoal, onOpenTrain, onOpenAir
           </button>
         ) : null}
       </form>
+      {/* Tipset syns först när man står i fältet (ren startskärm); skärmläsaren får det alltid. */}
       {q ? null : (
-        <p id="sok-allt-tips" style={{ margin: '6px 0 0', fontSize: 'var(--fs-2)', color: colors.textDim }}>
+        <p id="sok-allt-tips" className={focused ? undefined : 'sr-only'} style={{ margin: '6px 0 0', fontSize: 'var(--fs-2)', color: colors.textDim }}>
           {t('Hållplats, adress, tågnummer eller färjeled.', 'Stop, address, train number or ferry route.')}
         </p>
       )}

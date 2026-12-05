@@ -93,15 +93,18 @@ export default function FeedbackBox({ tab }: { tab: 'trafik' | 'resa' | 'flyg' }
             type="button"
             onClick={open}
             className="tap-44"
+            // En textlänk, inte en ram: sökrutan ska vara den enda ramen på startskärmen (ren startskärm, 5 dec 2026).
             style={{
               ...button,
               minHeight: '36px',
-              padding: '0 12px',
+              padding: '0 4px',
               fontSize: 'var(--fs-2)',
               flexShrink: 0,
-              border: `1px solid ${colors.borderStrong}`,
-              backgroundColor: colors.surface,
+              border: 'none',
+              backgroundColor: 'transparent',
               color: colors.text,
+              textDecoration: 'underline',
+              textUnderlineOffset: '4px',
             }}
           >
             {t('Tyck till', 'Give feedback')}
