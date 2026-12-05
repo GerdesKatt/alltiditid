@@ -1649,6 +1649,13 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
           }}
           onStartAt={setStartAt}
           onNearby={setNearbyStops}
+          onPin={(stop) => {
+            // Ja på "Lägg den överst?": stjärnmärkt och först, så att den syns på Hem även med fler stjärnor.
+            if (favorites.some((f) => f.id === stop.id)) return;
+            const next = [stop, ...favorites].slice(0, MAX_FAVORITES);
+            setFavorites(next);
+            storeFavorites(next);
+          }}
           onGoal={(text, place) => {
             // Vart ska du? från Hem: till Min resa med målet ifyllt, och sök direkt.
             setGoal(text);

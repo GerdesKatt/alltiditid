@@ -5,7 +5,8 @@ import { badgeLook, colors, fonts } from './styles';
 import { lineLabel, modeLabel, useLang } from '../lib/i18n';
 import { countdownFor, formatDistance, groupKey, lineBadge, parseLocal, splitProduct } from '../lib/lineFormat';
 import { boardUrl } from '../lib/prefetch';
-import { positionAllowed, rememberPositionAllowed } from '../lib/visits';
+import { declineSuggestion, positionAllowed, rememberPositionAllowed, suggestedStop } from '../lib/visits';
+import Icon from './Icon';
 import InstallApp from './InstallApp';
 import TellFriend from './TellFriend';
 import SmartSearch from './SmartSearch';
@@ -39,6 +40,8 @@ type Props = {
   onStartAt?: (start: { name: string; lat: number; lon: number } | null) => void;
   /** Hållplatserna nära dig med avstånd, så att kortet överst kan säga hur långt det är. */
   onNearby?: (stops: { id: string; name: string; distance: number }[] | null) => void;
+  /** Ja på "Lägg den överst?": hållplatsen blir en av dina (stjärnmärkt). */
+  onPin?: (stop: StopOption) => void;
 };
 
 const label: React.CSSProperties = {
@@ -56,9 +59,20 @@ const label: React.CSSProperties = {
  * och sök. Positionen sorterar dina hållplatser (närmast först) och visar andra nära dig;
  * den frågas om först när man trycker, och sparas aldrig.
  */
-export default function Home({ stops, ready = true, now, onOpenStop, onOpenTrain, onOpenAirport, onGoal, onStartAt, onForget, onNearby }: Props) {
+export default function Home({ stops, ready = true, now, onOpenStop, onOpenTrain, onOpenAirport, onGoal, onStartAt, onForget, onNearby, onPin }: Props) {
   const [editing, setEditing] = useState(false);
   const { t, lang } = useLang();
+  // "Du brukar åka härifrån så här dags": samma hållplats två olika dagar ungefär samma tid.
+  // Appen frågar en gång i stället för att själv flytta upp den (ren startskärm, 5 dec 2026).
+  const [suggestion, setSuggestion] = useState<StopOption | null>(null);
+  const stopIds = stops.map((s) => s.id).join(',');
+  useEffect(() => {
+    if (!ready) return;
+    setSuggestion(suggestedStop(stopIds ? stopIds.split(',') : [], Date.now()));
+  }, [ready, stopIds]);
+  // Avvikelser på dina hållplatser (inställt, försenat), en rad överst: pendlaren kan tiderna,
+  // det nya är det som inte går som vanligt.
+  const [deviations, setDeviations] = useState<Record<string, string | null>>({});
   const [nearby, setNearby] = useState<Nearby[] | null>(null);
   useEffect(() => {
     if (nearby) onNearby?.(nearby);
@@ -303,12 +317,39 @@ export default function Home({ stops, ready = true, now, onOpenStop, onOpenTrain
               "See if you'll make it. Before you run."
             )}
           </p>
-          <p style={{ margin: '6px 0 0', fontSize: 'var(--fs-2)', lineHeight: 1.5, color: colors.textDim }}>
-            {t(
-              'Realtid för hela Sverige: lokalt, regionalt och flyg. Dina hållplatser hamnar här.',
-              'Real time for all of Sweden: local, regional and flights. Your stops show up here.'
-            )}
+        </section>
+      ) : null}
+      {suggestion && onPin ? (
+        <section aria-label={t('Förslag', 'Suggestion')} className="hero-card" style={{ padding: '12px 12px 14px', margin: '0 0 16px' }}>
+          <p style={{ margin: 0, fontSize: 'var(--fs-3)', lineHeight: 1.4 }}>
+            {t('Du brukar åka från ', 'You usually leave from ')}
+            <strong>{suggestion.name}</strong>
+            {t(' så här dags. Lägg den överst?', ' around this time. Put it on top?')}
           </p>
+          <div style={{ display: 'flex', gap: '10px', marginTop: '10px' }}>
+            <button
+              type="button"
+              onClick={() => {
+                track('funktion', 0, 'overst_ja');
+                onPin(suggestion);
+                setSuggestion(null);
+              }}
+              style={{ minHeight: '44px', padding: '0 18px', border: `1px solid ${colors.text}`, borderRadius: 0, background: colors.text, color: colors.bg, fontWeight: 700, fontSize: 'var(--fs-3)', cursor: 'pointer' }}
+            >
+              {t('Ja', 'Yes')}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                track('funktion', 0, 'overst_nej');
+                declineSuggestion(suggestion.id);
+                setSuggestion(null);
+              }}
+              style={{ minHeight: '44px', padding: '0 18px', border: `1px solid ${colors.text}`, borderRadius: 0, background: 'transparent', color: colors.text, fontWeight: 700, fontSize: 'var(--fs-3)', cursor: 'pointer' }}
+            >
+              {t('Nej tack', 'No thanks')}
+            </button>
+          </div>
         </section>
       ) : null}
       <SmartSearch onOpenStop={(s) => onOpenStop(s, true)} onGoal={onGoal} onOpenTrain={onOpenTrain} onOpenAirport={onOpenAirport} />
@@ -383,6 +424,7 @@ export default function Home({ stops, ready = true, now, onOpenStop, onOpenTrain
             </>
           ) : (
           <>
+          <StatusLine mine={mine} deviations={deviations} />
           <ul style={list}>
             {mine.map((s, i) => (
               <StopRow
@@ -393,6 +435,7 @@ export default function Home({ stops, ready = true, now, onOpenStop, onOpenTrain
                 distance={distanceOf(s)}
                 onOpen={() => onOpenStop(s)}
                 onKeys={(keys) => setCovered((c) => (c[s.id]?.join() === keys.join() ? c : { ...c, [s.id]: keys }))}
+                onDeviation={(text) => setDeviations((d) => (d[s.id] === text ? d : { ...d, [s.id]: text }))}
                 mode={mode}
                 onModes={(m) => reportModes(s.id, m)}
               />
@@ -624,6 +667,7 @@ function StopRow({
   distance,
   onOpen,
   onKeys,
+  onDeviation,
   mode = 'all',
   onModes,
   first = false,
@@ -635,6 +679,8 @@ function StopRow({
   distance: number;
   onOpen: () => void;
   onKeys?: (keys: string[]) => void;
+  /** Första inställda eller försenade avgången bland dem som visas, som en mening; null när allt går. */
+  onDeviation?: (text: string | null) => void;
   /** Valt trafikslag på Avgångar; en hållplats utan det slaget döljs. */
   mode?: TransportMode;
   onModes?: (modes: string[]) => void;
@@ -692,6 +738,22 @@ function StopRow({
     if (onKeys && deps) onKeys(keyString ? keyString.split('\n') : []);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [keyString, deps === null]);
+  // Inställt först, sedan den mest försenade. Bara bland raderna som syns, så att en stor station
+  // inte larmar för en linje man aldrig tar.
+  const odd =
+    next.find((d) => d.status === 'cancelled') ||
+    [...next].filter((d) => d.status === 'delayed' && (d.delayMinutes ?? 0) >= 3).sort((a, b) => (b.delayMinutes ?? 0) - (a.delayMinutes ?? 0))[0];
+  const deviationText = deps === null || failed
+    ? undefined
+    : odd
+      ? odd.status === 'cancelled'
+        ? t(`${lineLabel(lineBadge(odd.line), lang)} mot ${splitProduct(odd.destination).place} från ${stop.name} är inställd.`, `${lineLabel(lineBadge(odd.line), lang)} to ${splitProduct(odd.destination).place} from ${stop.name} is cancelled.`)
+        : t(`${lineLabel(lineBadge(odd.line), lang)} mot ${splitProduct(odd.destination).place} från ${stop.name} är ${odd.delayMinutes} min sen.`, `${lineLabel(lineBadge(odd.line), lang)} to ${splitProduct(odd.destination).place} from ${stop.name} is ${odd.delayMinutes} min late.`)
+      : null;
+  useEffect(() => {
+    if (onDeviation && deviationText !== undefined) onDeviation(deviationText);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deviationText]);
   const modesHere = deps ? modesOf(deps) : null;
   useEffect(() => {
     if (onModes && modesHere) onModes(modesHere);
@@ -814,6 +876,23 @@ const textLink: React.CSSProperties = {
 };
 
 export { StopRow };
+
+/**
+ * En rad överst i Dina hållplatser: det som avviker, eller att allt går som vanligt. Den som
+ * pendlar kan tiderna; det nya är om något är inställt eller sent (panelerna, runda 2, 4 dec 2026).
+ * Visas först när alla hållplatser har svarat, så att den inte säger "som vanligt" för tidigt.
+ */
+function StatusLine({ mine, deviations }: { mine: StopOption[]; deviations: Record<string, string | null> }) {
+  const { t } = useLang();
+  if (mine.length === 0 || !mine.every((s) => s.id in deviations)) return null;
+  const first = mine.map((s) => deviations[s.id]).find((x) => x);
+  return (
+    <p role="status" style={{ display: 'flex', alignItems: 'flex-start', gap: '6px', margin: '0 0 8px', fontSize: 'var(--fs-2)', fontWeight: first ? 700 : 400, lineHeight: 1.4, color: first ? colors.amber : colors.textDim }}>
+      {first ? <Icon name="alert" size={15} /> : null}
+      <span>{first || t('Inga förseningar på dina hållplatser just nu.', 'No delays at your stops right now.')}</span>
+    </p>
+  );
+}
 
 /** Aldrig en återvändsgränd: en förklaring och en knapp som tar en till sökfältet. */
 function WayForward({ text }: { text: string }) {

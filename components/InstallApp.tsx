@@ -7,7 +7,9 @@ import { track } from '../lib/track';
 /** Chrome/Android: webbläsarens egen installationsfråga, sparad tills man trycker. */
 type InstallEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }> };
 
-const VISITS_KEY = 'alltiditid:besok';
+// Egen nyckel: 'alltiditid:besok' är Hems lista över besök (lib/visits.ts). Förut delade de nyckel
+// och skrev över varandra en gång om dagen, så att Hem aldrig mindes mer än ett besök.
+const VISITS_KEY = 'alltiditid:besok-dagar';
 const DISMISS_KEY = 'alltiditid:hemskarm-nej';
 
 /**

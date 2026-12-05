@@ -2,6 +2,7 @@ import type { StopOption } from './types';
 import { stockholmDay, stockholmHour } from './sweTime.mjs';
 import { activeDays } from './activeDays.mjs';
 import { usageSignals } from './usage.mjs';
+import { routineStop } from './routineStop.mjs';
 
 /**
  * Vilka hållplatser man tittar på och när på dygnet, för Hem: "dina hållplatser".
@@ -50,33 +51,39 @@ export function recordVisit(stop: StopOption, now = Date.now()): VisitResult | n
 }
 
 /**
- * Upp till `max` hållplatser för Hem. Besök nära den här tiden på dygnet (± 2 timmar) väger dubbelt,
- * så att hemmahållplatsen kommer först på morgonen och jobbet på eftermiddagen.
- * Stjärnmärkta finns alltid med.
+ * Dina hållplatser för Hem: bara de du själv valt (stjärnan, eller ja på "Lägg den överst?").
+ * Besöken väljer aldrig själva vad som står överst; de ger bara frågan (ren startskärm, 5 dec 2026).
+ * Ordningen är din egen; på Hem sorterar positionen dem så att den närmaste kommer först.
  */
-export function homeStops(favorites: StopOption[], now = Date.now(), max = 3): StopOption[] {
-  const hour = stockholmHour(now);
-  const near = (h: number) => Math.min(Math.abs(h - hour), 24 - Math.abs(h - hour)) <= 2;
-  const score = new Map<string, { stop: StopOption; points: number }>();
-  for (const v of typeof window === 'undefined' ? [] : read()) {
-    const ageDays = (now - v.t) / 86_400_000;
-    if (ageDays > 60) continue;
-    const entry = score.get(v.id) || { stop: { id: v.id, name: v.n }, points: 0 };
-    entry.points += near(v.h) ? 2 : 1;
-    entry.stop = { id: v.id, name: v.n };
-    score.set(v.id, entry);
+export function homeStops(favorites: StopOption[], _now = Date.now(), max = 3): StopOption[] {
+  return favorites.slice(0, max);
+}
+
+const DECLINED_KEY = 'alltiditid:overst-nej';
+
+function declined(): string[] {
+  try {
+    const v = JSON.parse(window.localStorage.getItem(DECLINED_KEY) || '[]');
+    return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [];
+  } catch {
+    return [];
   }
-  favorites.forEach((f, i) => {
-    const entry = score.get(f.id) || { stop: f, points: 0 };
-    // Stjärnan räknas som flera besök, och ordningen bland favoriterna följer med.
-    entry.points += 6 - i * 0.1;
-    entry.stop = f;
-    score.set(f.id, entry);
-  });
-  return Array.from(score.values())
-    .sort((a, b) => b.points - a.points)
-    .slice(0, max)
-    .map((e) => e.stop);
+}
+
+/** Hållplatsen man brukar åka från så här dags (två olika dagar), att fråga om. Annars null. */
+export function suggestedStop(exclude: string[], now = Date.now()): StopOption | null {
+  if (typeof window === 'undefined') return null;
+  const hit = routineStop(read(), exclude, declined(), now);
+  return hit ? { id: hit.id, name: hit.name } : null;
+}
+
+/** "Nej tack": frågar aldrig mer om den hållplatsen. */
+export function declineSuggestion(id: string): void {
+  try {
+    window.localStorage.setItem(DECLINED_KEY, JSON.stringify([...declined().filter((x) => x !== id), id].slice(-50)));
+  } catch {
+    // Ingen lagring: frågan kan komma igen.
+  }
 }
 
 /** När en tavla senast visades: under tio minuter sedan öppnas den igen, annars Hem. */
