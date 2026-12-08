@@ -30,6 +30,7 @@ import { goesToStop, pickNextDeparture } from '../lib/nextPick.mjs';
 import { habitFor, recordOpen } from '../lib/habits';
 import { useWalk } from '../lib/useWalk';
 import Home from './Home';
+import AskStart from './AskStart';
 import { homeStops, markBoardShown, recordVisit, forgetStop, forgetAllVisits } from '../lib/visits';
 import { platformMinutes, walkVerdict } from '../lib/walk.mjs';
 import { track, isStandalone } from '../lib/track';
@@ -306,6 +307,8 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
   const [restored, setRestored] = useState(false);
   // Hem eller en hållplats tavla. Hem är startplatsen; Nu och ordmärket leder alltid dit.
   const [screen, setScreen] = useState<'home' | 'board'>(initialStop ? 'board' : 'home');
+  // Startskärmen "Vart ska du?" (Nils 8 dec 2026): frågan först, Avgångar en rad under och i menyn.
+  const [asking, setAsking] = useState(!initialStop && !initialAirport);
   const [offline, setOffline] = useState(false);
   const [view, setView] = useState<BoardView>('list');
   // Har man själv valt lista eller per linje gäller det. Annars visas stora stationer per linje
@@ -835,10 +838,17 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
 
   /** Till Hem: från menyn (Nu), ordmärket och ← Hem på tavlan. */
   function goHome() {
+    setAsking(false);
     setScreen('home');
     setControlsOpen(false);
     setTab('trafik');
     if (typeof window !== 'undefined') window.scrollTo({ top: 0 });
+  }
+
+  /** Ordmärket: tillbaka till frågan Vart ska du? */
+  function goStart() {
+    goHome();
+    setAsking(true);
   }
 
   /** "Sök annan resa till X" från ett inställt sparat kort: Min resa med målet ifyllt och sökt. */
@@ -1130,7 +1140,7 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
       <a href="#innehall" className="skip-link">
         {t('Hoppa till innehållet', 'Skip to content')}
       </a>
-      <Header onContactClick={() => setActiveInfoTab('contact')} onHome={goHome} onBoardLink={goBoardLink} onAboutLink={goAboutLink} />
+      <Header onContactClick={() => setActiveInfoTab('contact')} onHome={goStart} onBoardLink={goBoardLink} onAboutLink={goAboutLink} />
       <main id="innehall" tabIndex={-1} style={{ outline: 'none' }}>
       <ModeTabs
         active={tab === 'resa' ? 'resa' : tab === 'flyg' ? 'flyg' : 'trafik'}
@@ -1620,7 +1630,23 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
 
       <div className="layout-board">
       {tab === 'trafik' ? journeyCardsBrief : null}
-      {tab === 'trafik' && screen === 'home' ? (
+      {tab === 'trafik' && screen === 'home' && asking ? (
+        <AskStart
+          onStartAt={setStartAt}
+          onDepartures={() => {
+            setAsking(false);
+            window.scrollTo({ top: 0 });
+          }}
+          onGoal={(text, place) => {
+            setGoal(text);
+            setGoalPlace(place || null);
+            setSuggestOpen(false);
+            changeTab('resa');
+            window.scrollTo({ top: 0 });
+            setTimeout(() => document.getElementById('sok-resa')?.click(), 120);
+          }}
+        />
+      ) : tab === 'trafik' && screen === 'home' ? (
         <Home
           stops={homeList}
           onForget={(id) => {
