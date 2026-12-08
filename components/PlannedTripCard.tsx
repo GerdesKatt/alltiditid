@@ -13,7 +13,7 @@ import type { Flight } from '../lib/types';
 import { spotName } from '../lib/stopText';
 import { journeyLine } from '../lib/journeyLine.mjs';
 import CarInstead from './CarInstead';
-import { stationKey } from '../lib/carInstead.mjs';
+import { LIVE_AFTER_ARRIVAL_MS, trainLive } from '../lib/trainLive.mjs';
 
 type Ride = Extract<PlanLeg, { kind: 'ride' }>;
 
@@ -36,7 +36,7 @@ function storeLuggage(on: boolean) {
 
 type Props = { planned: PlannedTrip; now: number; onRemove: () => void; onUpdate?: (p: PlannedTrip) => void };
 
-type Live = { rtTime?: string; track?: string; cancelled?: boolean; arrRt?: string };
+type Live = { rtTime?: string; track?: string; cancelled?: boolean; arrRt?: string; departed?: boolean; arrived?: boolean; unknown?: boolean; reason?: string; where?: string };
 
 /**
  * Följer den bokade biljetten: ny tid, spår eller gate, inställd. Tåg från Trafikverket varje
@@ -47,7 +47,12 @@ function useAnchorLive(anchor: Anchor | undefined, now: number): Live | null {
   const dep = anchor ? at(anchor.date, anchor.dep) : 0;
   // Inställt vet man ofta tidigt på dagen: biljetten följs från ett dygn före avgång, inte bara de
   // sista fyra timmarna (granskningen 29 nov: ett inställt tåg stod kvar som "Gå 14:20").
-  const watch = Boolean(anchor && !anchor.manual && dep - now < 24 * 3600_000 && now - dep < 3 * 3600_000);
+  // Och tills tåget har kommit: förut släpptes det tre timmar efter avgång, så ett långt tåg
+  // som stod still (535 Stockholm–Malmö, 8 dec 2026) slutade följas mitt i stoppet.
+  const arrMs = anchor?.arr ? at(anchor.arrDate || anchor.date, anchor.arr) : dep;
+  const end = Math.max(arrMs >= dep ? arrMs : arrMs + 86_400_000, dep) + (anchor?.kind === 'train' ? LIVE_AFTER_ARRIVAL_MS : 3 * 3600_000);
+  const arrivedLive = Boolean(live?.arrived);
+  const watch = Boolean(anchor && !anchor.manual && dep - now < 24 * 3600_000 && now < end && !arrivedLive);
   useEffect(() => {
     if (!anchor || !watch) return;
     let active = true;
@@ -58,20 +63,9 @@ function useAnchorLive(anchor: Anchor | undefined, now: number): Live | null {
           const res = await fetch(`/api/trafik?action=train&number=${encodeURIComponent(anchor.number)}&date=${anchor.date}`);
           if (!res.ok) return;
           const data = await res.json();
-          type S = { name: string; track?: string; cancelled?: boolean; departure?: { scheduled: string; estimated?: string; actual?: string }; arrival?: { scheduled: string; estimated?: string; actual?: string } };
-          const stops: S[] = Array.isArray(data.stops) ? data.stops : [];
-          // Resesökningen skriver "Stockholm Centralstation", tåget "Stockholm C": samma station
-          // (granskningen varv två: utan träff sade kortet "Åk nu" till ett inställt tåg).
-          const same = (a: string, b: string) => a === b || stationKey(a) === stationKey(b);
-          const from = stops.find((x) => same(x.name, anchor.from));
-          const to = stops.find((x) => same(x.name, anchor.to));
-          if (!from || !active) return;
-          setLive({
-            rtTime: from.departure?.actual || from.departure?.estimated || '',
-            track: from.track || '',
-            cancelled: Boolean(from.cancelled || to?.cancelled),
-            arrRt: to?.arrival?.actual || to?.arrival?.estimated || '',
-          });
+          const next = trainLive(Array.isArray(data.stops) ? data.stops : [], anchor.from, anchor.to);
+          if (!next || !active) return;
+          setLive(next);
         } else if (anchor.airport) {
           const res = await fetch(`/api/trafik?action=flights&airport=${anchor.airport}&direction=departures`);
           if (!res.ok) return;
@@ -96,7 +90,7 @@ function useAnchorLive(anchor: Anchor | undefined, now: number): Live | null {
       clearInterval(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [anchor?.number, anchor?.date, anchor?.from, watch]);
+  }, [anchor?.number, anchor?.date, anchor?.from, anchor?.to, watch]);
   return live;
 }
 
@@ -175,10 +169,18 @@ export default function PlannedTripCard({ planned, now, onRemove, onUpdate }: Pr
   }
 
   const step = nextStep(trip, now, { luggage });
+  // Ett live-följt tåg sparas längre (det kan bli timmar sent). Framme sedan en timme: kortet går undan.
+  if (step.kind === 'done' && anchor?.kind === 'train' && !anchor.manual) {
+    const live = trip.legs.find((l) => l.kind === 'ride' && l.anchor) as Ride | undefined;
+    const date = trip.arrDate || trip.depDate;
+    const arrived = Math.max(at(date, trip.arr), live?.to.rtTime ? at(date, live.to.rtTime) : 0);
+    if (now > arrived + 60 * 60_000) return null;
+  }
   const hhmm = (ms: number) =>
     new Date(ms).toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' });
   const soon = (n: number) => today && n < 120;
 
+  const place = (name: string) => shortPlace(spotName(name, t('målet', 'your destination')));
   // Det stora: vad du ska göra härnäst. Före resan när du ska gå, under resan när du kliver av.
   let big = trip.dep;
   let sub = '';
@@ -220,8 +222,32 @@ export default function PlannedTripCard({ planned, now, onRemove, onUpdate }: Pr
     }
   } else if (step.kind === 'riding' && step.ride.anchor && step.ride.mode === 'flight') {
     big = t('Trevlig resa', 'Have a good flight');
+  } else if (step.kind === 'riding' && (step.unknown || step.overdue)) {
+    // Stopp på banan (Nils 8 dec 2026): ingen ny tid, eller tiden har gått och tåget har inte kommit.
+    // Kortet säger det, och räknar aldrig ner mot en tid som inte gäller.
+    const off = place(step.ride.to.name);
+    const why = step.ride.live?.reason ? `${capital(step.ride.live.reason)}. ` : '';
+    const last = step.ride.live?.where && step.ride.live.where !== step.ride.to.name ? step.ride.live.where : '';
+    big = step.unknown ? t('Ny tid saknas', 'No new time yet') : t('Inte framme än', 'Not there yet');
+    sub = step.unknown
+      ? t(
+          `${why}Trafikverket har ingen ny tid till ${off} än.${last ? ` Senast passerat: ${place(last)}.` : ''} Vi kollar varje minut.`,
+          `${why}Trafikverket has no new time to ${off} yet.${last ? ` Last passed: ${place(last)}.` : ''} We check every minute.`
+        )
+      : t(
+          `${why}Tåget har inte kommit till ${off} än.${last ? ` Senast passerat: ${place(last)}.` : ''} Vi kollar varje minut.`,
+          `${why}The train has not reached ${off} yet.${last ? ` Last passed: ${place(last)}.` : ''} We check every minute.`
+        );
+    hurry = true;
   } else if (step.kind === 'riding') {
     big = step.offIn <= 1 ? t('Kliv av nu', 'Get off now') : t(`Kliv av om ${step.offIn} min`, `Get off in ${step.offIn} min`);
+    // Sen ankomst med ny tid: säg hur sen, och varför om Trafikverket vet det.
+    const arrLate = step.ride.live ? lateMinutes(step.ride.to.time, step.ride.to.rtTime) : 0;
+    if (arrLate > 0) {
+      const why = step.ride.live?.reason ? ` ${capital(step.ride.live.reason)}.` : '';
+      sub = t(`${arrLate} min sent till ${place(step.ride.to.name)}.${why}`, `${arrLate} min late to ${place(step.ride.to.name)}.${why}`);
+      hurry = true;
+    }
   } else if (step.kind === 'change') {
     big = step.departsIn <= 0 ? t('Går nu', 'Leaving now') : t(`Går om ${step.departsIn} min`, `Leaves in ${step.departsIn} min`);
     sub = t('Byt här', 'Change here');
@@ -259,7 +285,6 @@ export default function PlannedTripCard({ planned, now, onRemove, onUpdate }: Pr
   const backup = !anchorCancelled && planned.backup && step.kind === 'before' && at(trip.depDate, planned.backup.dep) > now ? planned.backup : null;
   const later = step.kind === 'done' ? [] : step.later;
   const time = (p: { time: string; rtTime: string }) => p.rtTime || p.time;
-  const place = (name: string) => shortPlace(spotName(name, t('målet', 'your destination')));
   const trackOf = (l: Ride, p: { track: string }) => (p.track ? capital(trackText(l.mode, p.track, t)) : '');
   const line = (l: Ride) => {
     const name = lineLabel(rideLabel({ ...l, agency: '' }), lang);
@@ -289,6 +314,8 @@ export default function PlannedTripCard({ planned, now, onRemove, onUpdate }: Pr
             ? `${anchor.label} · ${anchor.dep}`
             : anchor?.kind === 'flight'
             ? `${t('Flyget', 'Flight')} ${anchorRide?.from.rtTime || anchor.dep}`
+            : step.kind === 'riding' && step.unknown
+            ? t('Ankomst okänd', 'Arrival unknown')
             : `${t('Framme', 'Arrive')} ${anchorRide?.to.rtTime || trip.arr}`}
         </span>
       </div>
@@ -333,7 +360,7 @@ export default function PlannedTripCard({ planned, now, onRemove, onUpdate }: Pr
       {anchor && anchorCancelled && anchor.kind === 'train' ? (
         <CarInstead stopId="" fromName={anchor.from} destination={anchor.to} />
       ) : null}
-      {!anchorCancelled && anchor && late > 0 && step.kind !== 'done' ? (
+      {!anchorCancelled && anchor && late > 0 && step.kind !== 'done' && !(onAnchor && step.kind === 'riding') ? (
         <p style={{ margin: '6px 0 0', fontSize: 'var(--fs-2)', color: colors.amber, fontWeight: 700 }}>
           {onAnchor
             ? t(`${anchor.label} är ${late} min sen.`, `${anchor.label} is ${late} min late.`)
@@ -392,7 +419,13 @@ export default function PlannedTripCard({ planned, now, onRemove, onUpdate }: Pr
               {t('Kliv av', 'Get off at')} {place(ride.to.name)}
               {ride.to.track ? ` · ${trackOf(ride, ride.to)}` : ''}
             </span>
-            <span style={{ fontWeight: step.kind === 'riding' ? 700 : 400 }}>{time(ride.to)}</span>
+            {step.kind === 'riding' && step.unknown ? (
+              <span style={{ fontWeight: 700, color: colors.amber, whiteSpace: 'nowrap' }}>
+                <s style={{ fontWeight: 400, color: colors.textDim }}>{time(ride.to)}</s> {t('ny tid saknas', 'no new time')}
+              </span>
+            ) : (
+              <span style={{ fontWeight: step.kind === 'riding' ? 700 : 400 }}>{time(ride.to)}</span>
+            )}
           </div>
         </div>
       ) : null}

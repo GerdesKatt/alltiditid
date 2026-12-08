@@ -61,6 +61,19 @@ export function goalIsStation(stationName: string, goal: string): boolean;
 export function onwardMargin(stationName: string): number;
 export function pickOnward(trips: PlanTrip[], fromMs: number): PlanTrip | null;
 export function ticketTrip(feeder: PlanTrip | null, anchor: Anchor, onward?: PlanTrip | null): PlanTrip;
-export function withAnchorLive(trip: PlanTrip, live: { rtTime?: string; track?: string; cancelled?: boolean; arrRt?: string } | null): PlanTrip;
+export function withAnchorLive(
+  trip: PlanTrip,
+  live: {
+    rtTime?: string;
+    track?: string;
+    cancelled?: boolean;
+    arrRt?: string;
+    departed?: boolean;
+    arrived?: boolean;
+    unknown?: boolean;
+    reason?: string;
+    where?: string;
+  } | null
+): PlanTrip;
 export function lateMinutes(time: string, rtTime: string): number;
 export function alightFor(stops: { name: string }[], goal: string, boardIndex?: number): number;

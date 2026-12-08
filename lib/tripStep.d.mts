@@ -8,7 +8,7 @@ export const TRIP_MARGIN: { normal: number; luggage: number };
 export type TripStep =
   | { kind: 'before'; walk: boolean; walkMinutes: number; margin: number; leaveAt: number; leaveIn: number; departsIn: number; ride: Ride; later: Ride[] }
   | { kind: 'change'; departsIn: number; ride: Ride; later: Ride[] }
-  | { kind: 'riding'; offIn: number; ride: Ride; next: Ride | null; later: Ride[] }
+  | { kind: 'riding'; offIn: number; ride: Ride; next: Ride | null; later: Ride[]; unknown?: boolean; overdue?: boolean }
   | { kind: 'done' };
 
 export function walkWithMargin(leg: PlanLeg | null | undefined, luggage?: boolean): number;

@@ -22,7 +22,11 @@ export type PlanLeg =
       cancelled: boolean;
       /** Den bokade biljetten (tåg eller flyg) som resten av resan byggs runt. */
       anchor?: boolean;
+      /** Biljettens läge från Trafikverket, när tåget följs live (sparas inte). */
+      live?: RideLive;
     };
+/** Har tåget gått, kommit fram, saknas ny tid, och varför (t.ex. "Olycka"). */
+export type RideLive = { departed: boolean; arrived: boolean; unknown: boolean; reason: string; where: string; cancelled?: boolean };
 export type PlanTrip = {
   dep: string;
   arr: string;
@@ -65,7 +69,9 @@ export function loadPlannedTrip(now = Date.now()): PlannedTrip | null {
     const p = JSON.parse(raw) as PlannedTrip;
     if (!p || !p.trip || !p.trip.legs) return null;
     const done = at(p.trip.arrDate || p.trip.depDate, p.trip.arr);
-    if (Number.isFinite(done) && now > done + 60 * 60_000) {
+    // Ett tåg som följs live kan bli timmar sent: kortet släpper det när tåget har kommit.
+    const keep = p.anchor && p.anchor.kind === 'train' && !p.anchor.manual ? 6 * 60 * 60_000 : 60 * 60_000;
+    if (Number.isFinite(done) && now > done + keep) {
       window.localStorage.removeItem(KEY);
       return null;
     }
