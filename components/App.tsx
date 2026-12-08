@@ -30,6 +30,7 @@ import { goesToStop, pickNextDeparture } from '../lib/nextPick.mjs';
 import { habitFor, recordOpen } from '../lib/habits';
 import { useWalk } from '../lib/useWalk';
 import Home from './Home';
+import AskStart from './AskStart';
 import { homeStops, markBoardShown, recordVisit, forgetStop, forgetAllVisits } from '../lib/visits';
 import { platformMinutes, walkVerdict } from '../lib/walk.mjs';
 import { track, isStandalone } from '../lib/track';
@@ -216,9 +217,9 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
     return () => window.removeEventListener(MY_FLIGHT_EVENT, sync);
   }, []);
   // Kollektivtrafik eller flyg, och flygplatsen som sökningen pekade på.
-  // Appen startar alltid på Avgångar (Nils 2026-11-28): senaste fliken sparas inte längre.
-  // Utom flygplatssidorna, som öppnar Flyg på sin flygplats.
-  const [tab, setTab] = useState<AppTab>(initialAirport ? 'flyg' : 'trafik');
+  // Appen startar på Min resa med frågan Vart ska du? (Nils 2026-12-08; förut Avgångar, 28 nov).
+  // Senaste fliken sparas inte. Flygplatssidorna öppnar Flyg, hållplatslänkar tavlan.
+  const [tab, setTab] = useState<AppTab>(initialAirport ? 'flyg' : initialStop ? 'trafik' : 'resa');
   // Genvägar på hemskärmen (manifestets shortcuts, Vägen till 10, idé 16): /?flik=resa eller /?flik=flyg.
   useEffect(() => {
     const flik = new URLSearchParams(window.location.search).get('flik');
@@ -306,6 +307,8 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
   const [restored, setRestored] = useState(false);
   // Hem eller en hållplats tavla. Hem är startplatsen; Nu och ordmärket leder alltid dit.
   const [screen, setScreen] = useState<'home' | 'board'>(initialStop ? 'board' : 'home');
+  // Startskärmen "Vart ska du?" (Nils 8 dec 2026): frågan först, Avgångar en rad under och i menyn.
+  const [asking, setAsking] = useState(!initialStop && !initialAirport);
   const [offline, setOffline] = useState(false);
   const [view, setView] = useState<BoardView>('list');
   // Har man själv valt lista eller per linje gäller det. Annars visas stora stationer per linje
@@ -835,9 +838,18 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
 
   /** Till Hem: från menyn (Nu), ordmärket och ← Hem på tavlan. */
   function goHome() {
+    setAsking(false);
     setScreen('home');
     setControlsOpen(false);
     setTab('trafik');
+    if (typeof window !== 'undefined') window.scrollTo({ top: 0 });
+  }
+
+  /** Ordmärket: tillbaka till frågan Vart ska du? */
+  function goStart() {
+    setControlsOpen(false);
+    setAsking(true);
+    changeTab('resa');
     if (typeof window !== 'undefined') window.scrollTo({ top: 0 });
   }
 
@@ -1130,7 +1142,7 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
       <a href="#innehall" className="skip-link">
         {t('Hoppa till innehållet', 'Skip to content')}
       </a>
-      <Header onContactClick={() => setActiveInfoTab('contact')} onHome={goHome} onBoardLink={goBoardLink} onAboutLink={goAboutLink} />
+      <Header onContactClick={() => setActiveInfoTab('contact')} onHome={goStart} onBoardLink={goBoardLink} onAboutLink={goAboutLink} />
       <main id="innehall" tabIndex={-1} style={{ outline: 'none' }}>
       <ModeTabs
         active={tab === 'resa' ? 'resa' : tab === 'flyg' ? 'flyg' : 'trafik'}
@@ -1147,7 +1159,24 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
       {tab === 'flyg' ? <FlightView initialAirport={flightAirport} /> : null}
       {/* Texten om flygplatsen, på flygplatsens egen sida (/flyg/arlanda). */}
       {tab === 'flyg' && initialAirport ? intro : null}
-      {tab === 'resa' ? (
+      {tab === 'resa' && asking ? (
+        <div className="resa-column">
+          {myFlight || myTrain || myTrip || planned ? journeyCards : null}
+          <AskStart
+            onStartAt={setStartAt}
+            onDepartures={goHome}
+            onGoal={(text, place) => {
+              // Samma sökning som fältet i Min resa: målet ifyllt och sökt direkt.
+              setGoal(text);
+              setGoalPlace(place || null);
+              setSuggestOpen(false);
+              setAsking(false);
+              window.scrollTo({ top: 0 });
+              setTimeout(() => document.getElementById('sok-resa')?.click(), 120);
+            }}
+          />
+        </div>
+      ) : tab === 'resa' ? (
         <section aria-label={t('Min resa', 'My trip')} className="resa-column" style={{ marginBottom: '24px' }}>
           <h1 style={{ fontSize: 'var(--fs-5)', fontWeight: 800, margin: '0 0 14px' }}>{t('Min resa', 'My trip')}</h1>
           {myFlight || myTrain || myTrip || planned ? (
