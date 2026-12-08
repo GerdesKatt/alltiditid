@@ -231,3 +231,139 @@ SCENARIOS.push(
     good: 'Trevlig resa.',
   }
 );
+
+// ── Omgång 3: buss och T-bana live, flyg till landning (Nils 8 dec 2026: "Bygg båda") ─────────
+
+const B = (name, id, time) => ({ name, time, rtTime: '', track: '', date: DATE, id });
+function busTrip() {
+  return {
+    to: 'T-Centralen',
+    from: 'Hemma',
+    savedAt: 0,
+    trip: {
+      dep: '08:05', arr: '08:46', depDate: DATE, arrDate: DATE, minutes: 41, changes: 1,
+      legs: [
+        { kind: 'walk', from: B('Hemma', '', '08:05'), to: B('Herrängens gård', '740001', '08:10'), minutes: 5, meters: 300 },
+        { kind: 'ride', mode: 'bus', line: 'Buss 144', direction: 'Fruängen', from: B('Herrängens gård', '740001', '08:12'), to: B('Fruängen', '740002', '08:22'), minutes: 10, cancelled: false },
+        { kind: 'walk', transfer: true, from: B('Fruängen', '740002', '08:22'), to: B('Fruängen', '740002', '08:26'), minutes: 4, meters: 100 },
+        { kind: 'ride', mode: 'subway', line: 'Tunnelbana 14', direction: 'Mörby centrum', from: B('Fruängen', '740002', '08:28'), to: B('T-Centralen', '740003', '08:46'), minutes: 18, cancelled: false },
+      ],
+    },
+  };
+}
+/** Trafiklabs tur som tripJourney skriver den. `bus` och `metro` är hållplatserna i turen. */
+const stop = (name, areaId, part, extra = {}) => ({ name, areaId, signature: areaId, passed: false, ...part, ...extra });
+function trips({ bus, metro }) {
+  return (url) => {
+    if (url.includes('action=findtrip')) return url.includes('line=Buss') ? { id: 'buss144', date: DATE } : { id: 'tbana14', date: DATE };
+    if (url.includes('action=trip')) return { stops: url.includes('buss144') ? bus : metro };
+    return undefined;
+  };
+}
+const busOnTime = (passedFrom = false, extra = {}) => [
+  stop('Herrängens gård', '740001', { departure: { scheduled: '08:12', delay: 0 } }, { passed: passedFrom, ...extra }),
+  stop('Fruängen', '740002', { arrival: { scheduled: '08:22', delay: 0 } }),
+];
+const metroOnTime = [
+  stop('Fruängen', '740002', { departure: { scheduled: '08:28', delay: 0 } }),
+  stop('T-Centralen', '740003', { arrival: { scheduled: '08:46', delay: 0 } }),
+];
+
+const LLA = { ...FLIGHT, id: 'a1', place: 'Stockholm', scheduledAt: `${DATE}T10:05`, scheduledTime: '10:05', expectedAt: `${DATE}T10:05` };
+function flightToLulea(args) {
+  const p = flightTrip(args);
+  return { ...p, anchor: { ...p.anchor, toAirport: 'LLA' } };
+}
+/** Avgångstavlan på Arlanda och ankomsttavlan i Luleå. `arr` null: Luleå svarar inte. */
+const boards = (dep, arr) => (url) => {
+  if (!url.includes('action=flights')) return undefined;
+  if (url.includes('direction=arrivals')) return arr === null ? null : { flights: [{ ...LLA, ...arr }] };
+  return { flights: [{ ...FLIGHT, ...dep }] };
+};
+
+SCENARIOS.push(
+  {
+    id: 'buss-installd',
+    title: 'Bussen till T-banan är inställd',
+    noMyTrain: true,
+    planned: busTrip,
+    respond: trips({ bus: busOnTime(false, { cancelled: true }), metro: metroOnTime }),
+    at: [['07:58', {}, { plan: { must: ['Inställd', 'Sök en ny resa'], not: ['Gå om'] } }]],
+    good: 'Buss 144 är inställd: sök en ny resa. Inte "Gå om 7 min".',
+  },
+  {
+    id: 'buss-sen-missar-tbanan',
+    title: 'Bussen är 8 min sen och bytet till T-banan hinns inte',
+    noMyTrain: true,
+    planned: busTrip,
+    respond: trips({
+      bus: [
+        stop('Herrängens gård', '740001', { departure: { scheduled: '08:12', estimated: '08:20', delay: 8 } }),
+        stop('Fruängen', '740002', { arrival: { scheduled: '08:22', estimated: '08:30', delay: 8 } }),
+      ],
+      metro: metroOnTime,
+    }),
+    at: [['08:05', {}, { plan: { must: ['går 8 min sent', 'Du hinner inte T‑bana 14 08:28'] } }]],
+    good: 'Bussen går 8 min sent och du hinner inte T-banan 08:28.',
+  },
+  {
+    id: 'buss-i-tid',
+    title: 'I bussen, i tid',
+    noMyTrain: true,
+    planned: busTrip,
+    respond: trips({ bus: busOnTime(true), metro: metroOnTime }),
+    at: [['08:15', {}, { plan: { must: ['Kliv av om 7 min'], not: ['Inte framme'] } }]],
+    good: 'Kliv av om 7 min.',
+  },
+  {
+    id: 'tbana-sen',
+    title: 'T-banan är 12 min sen',
+    noMyTrain: true,
+    planned: busTrip,
+    respond: trips({
+      bus: busOnTime(true).map((s) => ({ ...s, passed: true })),
+      metro: [
+        stop('Fruängen', '740002', { departure: { scheduled: '08:28', actual: '08:40', delay: 12 } }, { passed: true }),
+        stop('T-Centralen', '740003', { arrival: { scheduled: '08:46', estimated: '08:58', delay: 12 } }),
+      ],
+    }),
+    at: [['08:50', {}, { plan: { must: ['Kliv av om 8 min', '12 min sent', 'Framme 08:58'], not: ['\nFramme\n'] } }]],
+    good: 'Kliv av om 8 min, 12 min sent. Inte Framme 08:46.',
+  },
+  {
+    id: 'flyg-i-luften',
+    title: 'Flyget är i luften och landar 15 min sent',
+    noMyTrain: true,
+    planned: flightToLulea,
+    respond: boards({ done: true }, { expectedAt: `${DATE}T10:20`, newTime: '10:20', status: 'delayed' }),
+    at: [['09:30', {}, { plan: { must: ['Landar 10:20', '15 min sent'] } }]],
+    good: 'Landar 10:20, 15 min sent.',
+  },
+  {
+    id: 'flyg-landat',
+    title: 'Flyget har landat',
+    noMyTrain: true,
+    planned: flightToLulea,
+    respond: boards({ done: true }, { expectedAt: `${DATE}T10:22`, newTime: '10:22', done: true }),
+    at: [['10:25', {}, { plan: { must: ['Landat', 'Landade 10:22'] } }]],
+    good: 'Landat 10:22.',
+  },
+  {
+    id: 'flyg-inte-landat',
+    title: 'Klockan har passerat väntad landning men flyget har inte landat',
+    noMyTrain: true,
+    planned: flightToLulea,
+    respond: boards({ done: true }, { expectedAt: `${DATE}T10:20`, newTime: '10:20' }),
+    at: [['10:40', {}, { plan: { must: ['Inte landat än', 'Väntad landning 10:20'], not: ['\nLandat'] } }]],
+    good: 'Inte landat än. Aldrig "Landat" på tidtabellen.',
+  },
+  {
+    id: 'flyg-ankomsttavla-nere',
+    title: 'Ankomsttavlan i Luleå svarar inte',
+    noMyTrain: true,
+    planned: flightToLulea,
+    respond: boards({ done: true }, null),
+    at: [['09:30', {}, { plan: { must: ['Trevlig resa'] } }]],
+    good: 'Trevlig resa, som förut.',
+  }
+);

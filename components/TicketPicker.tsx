@@ -258,6 +258,7 @@ export default function TicketPicker({ goal, onAnchor, near = null }: Props) {
           margin: fm.minutes,
           airport,
           scheduledAt: flight.scheduledAt,
+          ...(flight.placeIata ? { toAirport: flight.placeIata } : {}),
         },
         fm,
         why: '',

@@ -5,7 +5,7 @@
 import type { Anchor } from './ticket.mjs';
 import { track } from './track';
 
-export type PlanPoint = { name: string; time: string; rtTime: string; track: string; date?: string };
+export type PlanPoint = { name: string; time: string; rtTime: string; track: string; date?: string; id?: string };
 export type PlanLeg =
   | { kind: 'walk'; from: PlanPoint; to: PlanPoint; minutes: number; meters: number; transfer?: boolean; wait?: number }
   | {
@@ -70,7 +70,12 @@ export function loadPlannedTrip(now = Date.now()): PlannedTrip | null {
     if (!p || !p.trip || !p.trip.legs) return null;
     const done = at(p.trip.arrDate || p.trip.depDate, p.trip.arr);
     // Ett tåg som följs live kan bli timmar sent: kortet släpper det när tåget har kommit.
-    const keep = p.anchor && p.anchor.kind === 'train' && !p.anchor.manual ? 6 * 60 * 60_000 : 60 * 60_000;
+    const keep =
+      p.anchor && p.anchor.kind === 'train' && !p.anchor.manual
+        ? 6 * 60 * 60_000
+        : p.anchor && p.anchor.kind === 'flight' && p.anchor.toAirport
+        ? 16 * 60 * 60_000
+        : 60 * 60_000;
     if (Number.isFinite(done) && now > done + keep) {
       window.localStorage.removeItem(KEY);
       return null;

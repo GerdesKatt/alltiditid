@@ -35,6 +35,7 @@ import { statsHtml } from '../../lib/statsPage.mjs';
 import { conditionAlong, parseRoadConditions } from '../../lib/roadCondition.mjs';
 import { messagesForStation, parseOperativeEvents } from '../../lib/trainMessages.mjs';
 import { occupancyLevel } from '../../lib/occupancy.mjs';
+import { pickRideTrip } from '../../lib/rideLive.mjs';
 import { SMHI_WARNINGS, activeWarnings, warningsAt } from '../../lib/weatherWarnings.mjs';
 import { NOBIL_SEARCH, OVERPASS, PARK_RADIUS_M, overpassQuery, parseNobil, parseOverpass } from '../../lib/carPark.mjs';
 import { DB_OPENBOARDS, DB_STADA, DE_PREFIX, dbBoard, evaOf, knownStationHits, openBoardsRequest, stadaHits } from '../../lib/germany.mjs';
@@ -814,6 +815,40 @@ async function operatorPositions(key, operator, context, budget = null) {
  * Svaret sparas en minut i Cloudflare: Trafiklab uppdaterar inte oftare än så,
  * och många som följer samma buss ska inte kosta ett anrop var.
  */
+/**
+ * action=findtrip&stopId=740…&at=2026-12-08T08:12&line=144: turen för en del i en sparad resa,
+ * så att Min resa kan följa bussen eller T-banan live (lib/rideLive.mjs). Turens id ändras inte,
+ * så svaret sparas en kvart. Ett anrop till tavlan per hållplats, linje och avgång.
+ */
+async function handleFindTrip(url, keys, context) {
+  const stopId = String(url.searchParams.get('stopId') || '').trim();
+  const at = String(url.searchParams.get('at') || '').trim();
+  const line = String(url.searchParams.get('line') || '').trim().slice(0, 40);
+  if (!/^\d{6,12}$/.test(stopId) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(at) || !line) {
+    return jsonResponse({ error: 'Ange hållplats, tid och linje.' }, 400);
+  }
+  if (!keys.realtime) return jsonResponse({ error: 'Realtid saknas just nu.' }, 503);
+  const cacheKey = cacheKeyFor('hitta-tur', stopId, at, encodeURIComponent(line));
+  const cached = await cacheGet(cacheKey);
+  if (cached) return cached;
+  // Tavlan från fem minuter före, så att en tur som redan har gått också kommer med.
+  const [d, t] = at.split('T');
+  const [h, m] = t.split(':').map(Number);
+  const from = Math.max(0, h * 60 + m - 5);
+  const since = `${d}T${String(Math.floor(from / 60)).padStart(2, '0')}:${String(from % 60).padStart(2, '0')}`;
+  let board;
+  try {
+    board = await realtimeBoard(keys.realtime, stopId, 'departures', since);
+  } catch {
+    return jsonResponse({ error: 'Kunde inte hämta tavlan just nu.' }, 502);
+  }
+  const hit = pickRideTrip(board.departures, at, line);
+  if (!hit) return jsonResponse({ error: 'Hittade inte turen.' }, 404);
+  const response = jsonResponse(hit, 200, { 'Cache-Control': 'public, max-age=900' });
+  await cachePut(cacheKey, response.clone(), context);
+  return response;
+}
+
 async function handleTrip(url, keys, context) {
   const id = String(url.searchParams.get('id') || '').trim();
   const date = String(url.searchParams.get('date') || '').trim();
@@ -5139,6 +5174,9 @@ async function route(context) {
     }
     if (action === 'trip') {
       return await handleTrip(url, keys, context);
+    }
+    if (action === 'findtrip') {
+      return await handleFindTrip(url, keys, context);
     }
     if (action === 'status') {
       return await handleStatus(keys, context);
