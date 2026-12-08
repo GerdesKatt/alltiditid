@@ -26,7 +26,7 @@ export type PlanLeg =
       live?: RideLive;
     };
 /** Har tåget gått, kommit fram, saknas ny tid, och varför (t.ex. "Olycka"). */
-export type RideLive = { departed: boolean; arrived: boolean; unknown: boolean; reason: string; where: string; cancelled?: boolean; endsAt?: string; busFrom?: string; stale?: boolean };
+export type RideLive = { departed: boolean; arrived: boolean; unknown: boolean; reason: string; where: string; cancelled?: boolean; endsAt?: string; busFrom?: string; prelim?: boolean; stale?: boolean };
 export type PlanTrip = {
   dep: string;
   arr: string;

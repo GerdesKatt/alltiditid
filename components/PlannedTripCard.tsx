@@ -75,7 +75,10 @@ function useAnchorLive(anchor: Anchor | undefined, now: number): { live: Live | 
           setLastOk(Date.now());
         } else if (anchor.airport) {
           const res = await fetch(`/api/trafik?action=flights&airport=${anchor.airport}&direction=departures`);
-          if (!res.ok) return;
+          if (!res.ok) {
+            if (active) setLastFail(Date.now());
+            return;
+          }
           const data = await res.json();
           const f = Array.isArray(data.flights)
             ? (data.flights as Flight[]).find((x) => x.flightId === anchor.number && (!anchor.scheduledAt || x.scheduledAt === anchor.scheduledAt))
@@ -254,7 +257,8 @@ export default function PlannedTripCard({ planned, now, onRemove, onUpdate }: Pr
     const arrLate = step.ride.live ? lateMinutes(step.ride.to.time, step.ride.to.rtTime) : 0;
     if (arrLate > 0) {
       const why = step.ride.live?.reason ? ` ${capital(step.ride.live.reason)}.` : '';
-      sub = t(`${arrLate} min sent till ${place(step.ride.to.name)}.${why}`, `${arrLate} min late to ${place(step.ride.to.name)}.${why}`);
+      const prel = step.ride.live?.prelim ? t(' Tiden är preliminär.', ' The time is preliminary.') : '';
+      sub = t(`${arrLate} min sent till ${place(step.ride.to.name)}.${why}${prel}`, `${arrLate} min late to ${place(step.ride.to.name)}.${why}${prel}`);
       hurry = true;
     }
   } else if (step.kind === 'change') {
@@ -372,6 +376,11 @@ export default function PlannedTripCard({ planned, now, onRemove, onUpdate }: Pr
       hurry = true;
     }
   }
+  // Flygtavlan svarar inte: säg det före avgång, så att ingen litar på en gammal tid eller gate.
+  if (anchor?.kind === 'flight' && stale && !anchorCancelled && step.kind !== 'done' && !(step.kind === 'riding' && step.ride === anchorRide)) {
+    const note = t('Vi når inte flygplatsen just nu, så tiden är biljettens. Kolla skärmarna på plats.', "We can't reach the airport right now, so this is the ticket time. Check the screens there.");
+    sub = sub ? `${sub} ${note}` : note;
+  }
   // Trafikverket svarar inte: säg att tiden är tidtabellens, och säg aldrig säkert "Framme".
   if (anchor?.kind === 'train' && stale && !anchorCancelled && !anchorRide?.live?.arrived) {
     const note = t('Vi når inte Trafikverket just nu, så tiden är tidtabellens.', "We can't reach Trafikverket right now, so this is the timetable.");
@@ -450,9 +459,9 @@ export default function PlannedTripCard({ planned, now, onRemove, onUpdate }: Pr
       {!anchorCancelled && anchor && late > 0 && step.kind !== 'done' && !(onAnchor && step.kind === 'riding') ? (
         <p style={{ margin: '6px 0 0', fontSize: 'var(--fs-2)', color: colors.amber, fontWeight: 700 }}>
           {onAnchor
-            ? t(`${anchor.label} är ${late} min sen.`, `${anchor.label} is ${late} min late.`)
+            ? t(`${anchor.label} är ${late} min sent.`, `${anchor.label} is ${late} min late.`)
             : t(
-                `${anchor.label} är ${late} min sen. Håll tiden ändå: förseningar kan krympa.`,
+                `${anchor.label} är ${late} min sent. Håll tiden ändå: förseningar kan krympa.`,
                 `${anchor.label} is ${late} min late. Keep to the plan anyway: delays can shrink.`
               )}
         </p>

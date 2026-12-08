@@ -126,3 +126,108 @@ export const SCENARIOS = [
     good: 'Säg att tåget inte kan följas just nu, inte Framme på tidtabellen.',
   },
 ];
+
+// ── Omgång 2 (Nils 8 dec 2026: "Vill du testa fler saker?") ──────────────────────────────────
+
+const P = (name, time, track = '') => ({ name, time, rtTime: '', track, date: DATE });
+/** Pendeltåg till Stockholm C och sedan tåg 535: resan börjar före tåget. */
+function withFeeder({ ticketTrip }) {
+  const anchor = { kind: 'train', number: '535', label: 'Tåg 535', date: DATE, dep: '13:25', from: 'Stockholm C', track: '12a', to: 'Lund C', arr: '17:40', arrDate: DATE, margin: 20 };
+  const feeder = {
+    dep: '12:30', arr: '12:55', depDate: DATE, arrDate: DATE, minutes: 25, changes: 0,
+    legs: [
+      { kind: 'walk', from: P('Hemma', '12:30'), to: P('Solna station', '12:36'), minutes: 6, meters: 400 },
+      { kind: 'ride', mode: 'commuter', line: 'Pendeltåg 41', direction: 'Södertälje centrum', from: P('Solna station', '12:40', '2'), to: P('Stockholm City', '12:55'), minutes: 15, cancelled: false },
+    ],
+  };
+  return { to: 'Lund C', from: 'Hemma', trip: ticketTrip(feeder, anchor), savedAt: 0, anchor };
+}
+
+const FLIGHT = { id: 'f1', flightId: 'SK1415', airline: 'SAS', airlineIata: 'SK', place: 'Luleå', scheduledAt: `${DATE}T08:40`, scheduledTime: '08:40', expectedAt: `${DATE}T08:40`, status: 'on-time', terminal: '4', gate: '' };
+function flightTrip({ ticketTrip }) {
+  const anchor = { kind: 'flight', number: 'SK1415', label: 'Flyg SK1415', operator: 'SAS', date: DATE, dep: '08:40', from: 'Arlanda flygplats', track: 'terminal 4', to: 'Luleå', margin: 75, airport: 'ARN', scheduledAt: `${DATE}T08:40` };
+  const feeder = {
+    dep: '06:40', arr: '07:05', depDate: DATE, arrDate: DATE, minutes: 25, changes: 0,
+    legs: [{ kind: 'ride', mode: 'train', line: 'Arlanda Express', direction: 'Arlanda', from: P('Stockholm C', '06:40', '1'), to: P('Arlanda flygplats', '07:05'), minutes: 25, cancelled: false }],
+  };
+  return { to: 'Luleå', from: 'Stockholm C', trip: ticketTrip(feeder, anchor), savedAt: 0, anchor };
+}
+/** Flygtavlan med flyget i läget `f` (null: tavlan svarar inte, 'gone': flyget borta från tavlan). */
+const board = (f) => (url) => (url.includes('action=flights') ? (f === null ? null : { flights: f === 'gone' ? [] : [{ ...FLIGHT, ...f }] }) : undefined);
+
+SCENARIOS.push(
+  {
+    id: 'installt-mitt-i',
+    title: 'Allt efter Alvesta inställt medan tåget står där',
+    to: 'Lund C',
+    at: [['16:50', merge(ranUntil('Alvesta', 0, { left: false }), each(SOUTH, { canceled: true, dev: ['Inställt', 'Olycka'] })), { plan: { must: ['Kliv av i Alvesta'], not: ['vilken avgång'] }, mine: { must: ['slutar i Alvesta'] } }]],
+    good: 'Tåget slutar i Alvesta: kliv av där. Inte "kolla vilken avgång du får ta".',
+  },
+  {
+    id: 'ankomst-saknas',
+    title: 'Trafikverket missar ankomsten i Lund men tåget har gått vidare till Malmö',
+    to: 'Lund C',
+    at: [['18:00', merge(ranUntil('Hässleholm C'), { 'Malmö C': { arrAct: '17:54' } }), { plan: { must: ['\nFramme'], not: ['Inte framme än'] } }]],
+    good: 'Framme: tåget är redan i Malmö, då har det passerat Lund.',
+  },
+  {
+    id: 'prel-tid',
+    title: 'Preliminär ny tid (Prel. tid)',
+    to: 'Lund C',
+    at: [['17:20', merge(ranUntil('Hässleholm C', 15), { 'Lund C': { arrEst: '17:55', dev: ['Prel. tid', 'Växelfel'] } }), { plan: { must: ['Kliv av om 35 min', 'preliminär'] } }]],
+    good: 'Räkna på 17:55 men säg att tiden är preliminär.',
+  },
+  {
+    id: 'sen-fore-pendeln',
+    title: 'Tåg 535 är 20 min sent, och du har inte gått hemifrån än',
+    to: 'Lund C',
+    planned: withFeeder,
+    at: [['12:10', { 'Stockholm C': { depEst: '13:45' } }, { plan: { must: ['20 min sent', 'Håll tiden ändå'] } }]],
+    good: 'Gå som planerat, och säg att tåget är 20 min sent men att förseningar kan krympa.',
+  },
+  {
+    id: 'flyg-sent',
+    title: 'Flyget är 45 min sent',
+    noMyTrain: true,
+    planned: flightTrip,
+    respond: board({ status: 'delayed', delayMinutes: 45, newTime: '09:25', expectedAt: `${DATE}T09:25` }),
+    at: [['06:00', {}, { plan: { must: ['45 min sent'] } }]],
+    good: 'Flyget är 45 min sent. Håll tiden ändå.',
+  },
+  {
+    id: 'flyg-installt',
+    title: 'Flyget är inställt',
+    noMyTrain: true,
+    planned: flightTrip,
+    respond: board({ status: 'cancelled' }),
+    at: [['06:00', {}, { plan: { must: ['Inställt', 'flygbolaget'] } }]],
+    good: 'Inställt, kolla med flygbolaget.',
+  },
+  {
+    id: 'flyg-gate',
+    title: 'Gate meddelad när du är på flygplatsen',
+    noMyTrain: true,
+    planned: flightTrip,
+    respond: board({ gate: 'F35' }),
+    at: [['07:40', {}, { plan: { must: ['F35'] } }]],
+    good: 'Gate F35 syns.',
+  },
+  {
+    id: 'flyg-tavla-nere',
+    title: 'Flygtavlan svarar inte',
+    noMyTrain: true,
+    planned: flightTrip,
+    respond: board(null),
+    at: [['06:00', {}, { plan: { must: ['Vi når inte flygplatsen'] } }]],
+    good: 'Säg att flyget inte kan följas just nu.',
+  },
+  {
+    id: 'flyg-har-gatt',
+    title: 'Flyget har lyft och är borta från tavlan',
+    noMyTrain: true,
+    planned: flightTrip,
+    respond: board('gone'),
+    at: [['08:55', {}, { plan: { must: ['Trevlig resa'], not: ['Vi når inte'] } }]],
+    good: 'Trevlig resa.',
+  }
+);

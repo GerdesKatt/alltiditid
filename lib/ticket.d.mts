@@ -75,6 +75,7 @@ export function withAnchorLive(
     where?: string;
     endsAt?: string;
     busFrom?: string;
+    prelim?: boolean;
     stale?: boolean;
   } | null
 ): PlanTrip;

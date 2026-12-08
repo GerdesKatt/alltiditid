@@ -122,13 +122,16 @@ export async function simulate(filter = '', log = console.log) {
     frozen = new RealDate(`${DATE}T${hhmm}:00`).getTime();
     const json = { number: '535', date: DATE, ...trainJourney(announcements(state), (s) => s, `${DATE}T${hhmm}`), updatedAt: '' };
     globalThis.fetch = async (url) => {
+      // Egna svar (flyg): scenariot får adressen och läget.
+      const own = sc.respond ? sc.respond(String(url), state) : undefined;
+      if (own !== undefined) return own ? { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(own)) } : { ok: false, status: 502, json: async () => ({}) };
       if (sc.fail || !String(url).includes('action=train')) return { ok: false, status: 502, json: async () => ({}) };
       return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(json)) };
     };
-    const planned = await renderPlanned(plannedFor(sc), frozen);
+    const planned = await renderPlanned(sc.planned ? sc.planned({ ticketTrip, DATE }) : plannedFor(sc), frozen);
     localStorage.clear();
     localStorage.setItem('alltiditid:sprak', LANG);
-    const mine = await renderMyTrain('535', DATE, sc.to);
+    const mine = sc.noMyTrain ? '(inget tåg)' : await renderMyTrain('535', DATE, sc.to);
     const indent = (s) => s.split('\n').map((l) => `     ${l}`).join('\n');
     log(`\n   ${hhmm} · Min resa:\n${indent(planned)}`);
     log(`   ${hhmm} · Mitt tåg:\n${indent(mine)}`);

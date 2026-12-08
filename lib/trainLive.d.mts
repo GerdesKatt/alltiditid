@@ -12,6 +12,8 @@ export type TrainLive = {
   endsAt: string;
   /** Ersättningsbuss efter den här stationen. */
   busFrom: string;
+  /** Ny tid finns men är preliminär. */
+  prelim: boolean;
 };
 export function trainLive(stops: unknown[], fromName: string, toName: string): TrainLive | null;
 export const LIVE_AFTER_ARRIVAL_MS: number;
