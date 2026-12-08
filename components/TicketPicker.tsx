@@ -15,7 +15,7 @@ type TrainStop = {
   lon?: number;
   track?: string;
   cancelled?: boolean;
-  departure?: { scheduled: string; estimated?: string };
+  departure?: { scheduled: string; estimated?: string; actual?: string };
   arrival?: { scheduled: string; estimated?: string };
 };
 type TrainData = { number: string; date: string; product?: string; operator?: string; to?: string; stops: TrainStop[] };
@@ -208,8 +208,11 @@ export default function TicketPicker({ goal, onAnchor, near = null }: Props) {
       if (!from?.departure || !to) return null;
       // Inställt där du kliver på eller av: ingen biljett att planera efter (se cancelledNote).
       if (from.cancelled || to.cancelled) return null;
-      if (far && onboard === null) return null;
-      const on = far && onboard === true;
+      // Tåget har redan lämnat påstigningen: då sitter du på det (Nils 8 dec 2026, appen sade
+      // "Du hinner inte till Alvesta" fast han satt på tåget).
+      const left = Boolean(from.departure.actual);
+      if (far && onboard === null && !left) return null;
+      const on = left || (far && onboard === true);
       const margin = on ? 0 : trainMargin(from.name);
       const product = train.product ? train.product.replace(/\s*tåg$/i, 'tåg') : '';
       return {
@@ -228,7 +231,9 @@ export default function TicketPicker({ goal, onAnchor, near = null }: Props) {
           margin,
           ...(on ? { onboard: true } : {}),
         },
-        why: on
+        why: left
+          ? t(`Tåget har redan lämnat ${from.name}, så du sitter på det.`, `The train has already left ${from.name}, so you are on it.`)
+          : on
           ? t('Du sitter redan på tåget.', 'You are already on the train.')
           : isBigStation(from.name)
           ? t(`${margin} min före: stor station, långt mellan spåren`, `${margin} min early: big station, long walks between tracks`)
@@ -253,6 +258,7 @@ export default function TicketPicker({ goal, onAnchor, near = null }: Props) {
           margin: fm.minutes,
           airport,
           scheduledAt: flight.scheduledAt,
+          ...(flight.placeIata ? { toAirport: flight.placeIata } : {}),
         },
         fm,
         why: '',
@@ -440,7 +446,7 @@ export default function TicketPicker({ goal, onAnchor, near = null }: Props) {
                 </select>
               </label>
             </div>
-            {far && away?.meters && !cancelledNote ? (
+            {far && away?.meters && !cancelledNote && !train.stops[board]?.departure?.actual ? (
               // Påstigningen ligger långt bort: sitter man redan på tåget, eller ska man dit?
               <div style={{ marginTop: '10px' }}>
                 <p style={{ margin: 0, fontSize: 'var(--fs-2)', lineHeight: 1.45 }}>

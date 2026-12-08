@@ -22,6 +22,8 @@ export type Anchor = {
   airport?: string;
   /** Flygets "YYYY-MM-DDTHH:MM", för att hitta det på tavlan. */
   scheduledAt?: string;
+  /** Flygplatsen dit (IATA), för att följa flyget till landning. */
+  toAirport?: string;
   /** Inskriven för hand: ingen realtid att följa. */
   manual?: boolean;
   /** Sitter redan på tåget: ingen resa till stationen. */
@@ -61,6 +63,25 @@ export function goalIsStation(stationName: string, goal: string): boolean;
 export function onwardMargin(stationName: string): number;
 export function pickOnward(trips: PlanTrip[], fromMs: number): PlanTrip | null;
 export function ticketTrip(feeder: PlanTrip | null, anchor: Anchor, onward?: PlanTrip | null): PlanTrip;
-export function withAnchorLive(trip: PlanTrip, live: { rtTime?: string; track?: string; cancelled?: boolean; arrRt?: string } | null): PlanTrip;
+export function withAnchorLive(
+  trip: PlanTrip,
+  live: {
+    rtTime?: string;
+    track?: string;
+    cancelled?: boolean;
+    arrRt?: string;
+    departed?: boolean;
+    arrived?: boolean;
+    unknown?: boolean;
+    reason?: string;
+    where?: string;
+    endsAt?: string;
+    busFrom?: string;
+    prelim?: boolean;
+    stale?: boolean;
+    arrSched?: string;
+    arrDate?: string;
+  } | null
+): PlanTrip;
 export function lateMinutes(time: string, rtTime: string): number;
 export function alightFor(stops: { name: string }[], goal: string, boardIndex?: number): number;
