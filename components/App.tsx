@@ -217,9 +217,9 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
     return () => window.removeEventListener(MY_FLIGHT_EVENT, sync);
   }, []);
   // Kollektivtrafik eller flyg, och flygplatsen som sökningen pekade på.
-  // Appen startar alltid på Avgångar (Nils 2026-11-28): senaste fliken sparas inte längre.
-  // Utom flygplatssidorna, som öppnar Flyg på sin flygplats.
-  const [tab, setTab] = useState<AppTab>(initialAirport ? 'flyg' : 'trafik');
+  // Appen startar på Min resa med frågan Vart ska du? (Nils 2026-12-08; förut Avgångar, 28 nov).
+  // Senaste fliken sparas inte. Flygplatssidorna öppnar Flyg, hållplatslänkar tavlan.
+  const [tab, setTab] = useState<AppTab>(initialAirport ? 'flyg' : initialStop ? 'trafik' : 'resa');
   // Genvägar på hemskärmen (manifestets shortcuts, Vägen till 10, idé 16): /?flik=resa eller /?flik=flyg.
   useEffect(() => {
     const flik = new URLSearchParams(window.location.search).get('flik');
@@ -847,8 +847,10 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
 
   /** Ordmärket: tillbaka till frågan Vart ska du? */
   function goStart() {
-    goHome();
+    setControlsOpen(false);
     setAsking(true);
+    changeTab('resa');
+    if (typeof window !== 'undefined') window.scrollTo({ top: 0 });
   }
 
   /** "Sök annan resa till X" från ett inställt sparat kort: Min resa med målet ifyllt och sökt. */
@@ -1157,7 +1159,24 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
       {tab === 'flyg' ? <FlightView initialAirport={flightAirport} /> : null}
       {/* Texten om flygplatsen, på flygplatsens egen sida (/flyg/arlanda). */}
       {tab === 'flyg' && initialAirport ? intro : null}
-      {tab === 'resa' ? (
+      {tab === 'resa' && asking ? (
+        <div className="resa-column">
+          {myFlight || myTrain || myTrip || planned ? journeyCards : null}
+          <AskStart
+            onStartAt={setStartAt}
+            onDepartures={goHome}
+            onGoal={(text, place) => {
+              // Samma sökning som fältet i Min resa: målet ifyllt och sökt direkt.
+              setGoal(text);
+              setGoalPlace(place || null);
+              setSuggestOpen(false);
+              setAsking(false);
+              window.scrollTo({ top: 0 });
+              setTimeout(() => document.getElementById('sok-resa')?.click(), 120);
+            }}
+          />
+        </div>
+      ) : tab === 'resa' ? (
         <section aria-label={t('Min resa', 'My trip')} className="resa-column" style={{ marginBottom: '24px' }}>
           <h1 style={{ fontSize: 'var(--fs-5)', fontWeight: 800, margin: '0 0 14px' }}>{t('Min resa', 'My trip')}</h1>
           {myFlight || myTrain || myTrip || planned ? (
@@ -1630,23 +1649,7 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
 
       <div className="layout-board">
       {tab === 'trafik' ? journeyCardsBrief : null}
-      {tab === 'trafik' && screen === 'home' && asking ? (
-        <AskStart
-          onStartAt={setStartAt}
-          onDepartures={() => {
-            setAsking(false);
-            window.scrollTo({ top: 0 });
-          }}
-          onGoal={(text, place) => {
-            setGoal(text);
-            setGoalPlace(place || null);
-            setSuggestOpen(false);
-            changeTab('resa');
-            window.scrollTo({ top: 0 });
-            setTimeout(() => document.getElementById('sok-resa')?.click(), 120);
-          }}
-        />
-      ) : tab === 'trafik' && screen === 'home' ? (
+      {tab === 'trafik' && screen === 'home' ? (
         <Home
           stops={homeList}
           onForget={(id) => {
