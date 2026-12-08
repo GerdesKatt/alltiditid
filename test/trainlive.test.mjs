@@ -88,3 +88,17 @@ test('när tåget har kommit blir det Framme', () => {
 test('utan livedata räknas tidtabellen som förut', () => {
   assert.equal(nextStep(saved, at('18:08')).kind, 'done');
 });
+
+test('kortad resa: Lund inställt, tåget slutar i Hässleholm', () => {
+  const stops = stops535().map((s) => (s.name === 'Lund C' || s.name === 'Malmö C' ? { ...s, cancelled: true, deviation: ['Inställt'] } : { ...s, deviation: [] }));
+  const live = trainLive(stops, 'Stockholm C', 'Lund C');
+  assert.equal(live.endsAt, 'Hässleholm');
+  assert.equal(live.cancelled, false);
+  // Inställt redan vid påstigningen är inställt.
+  assert.equal(trainLive(stops.map((s) => ({ ...s, cancelled: true })), 'Stockholm C', 'Lund C').cancelled, true);
+});
+
+test('ersättningsbuss: bytet görs på stationen före', () => {
+  const stops = stops535().map((s) => (s.name === 'Lund C' ? { ...s, deviation: ['Ersätts av buss'] } : { ...s, deviation: [] }));
+  assert.equal(trainLive(stops, 'Stockholm C', 'Lund C').busFrom, 'Hässleholm');
+});

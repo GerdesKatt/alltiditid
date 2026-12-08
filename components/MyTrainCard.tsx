@@ -10,6 +10,7 @@ import { buildArrivalMessage, pickupLink } from '../lib/arrivalMessage.mjs';
 import { track } from '../lib/track';
 import TellFriend from './TellFriend';
 import { lineLabel, trackLabel, trainPosition, useLang } from '../lib/i18n';
+import { trainLive } from '../lib/trainLive.mjs';
 
 type Part = { scheduled: string; estimated?: string; actual?: string; delay: number };
 type Stop = { name: string; signature?: string; lat?: number; lon?: number; arrival?: Part; departure?: Part; passed?: boolean; cancelled?: boolean };
@@ -52,23 +53,27 @@ export default function MyTrainCard({
   const [connections, setConnections] = useState<Connection[] | null>(null);
   const [transfer, setTransfer] = useState(4);
   const [notFound, setNotFound] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     let active = true;
     function load() {
-      fetch(`/api/trafik?action=train&number=${encodeURIComponent(train.number)}`)
+      fetch(`/api/trafik?action=train&number=${encodeURIComponent(train.number)}${train.date ? `&date=${train.date}` : ''}`)
         .then(async (res) => ({ ok: res.ok, status: res.status, data: res.ok ? await res.json() : null }))
         .then(({ ok, status, data }) => {
           if (!active) return;
           if (ok && data) {
             setJourney(data);
             setNotFound(false);
+            setFailed(false);
           } else if (status === 404) {
             setNotFound(true);
+          } else {
+            setFailed(true);
           }
         })
-        .catch(() => {});
+        .catch(() => active && setFailed(true));
       if (active) setByte(loadByte(train.number));
     }
     load();
@@ -93,6 +98,11 @@ export default function MyTrainCard({
   // (granskningen varv två: kortet sade "Framme 13:33" om ett inställt tåg).
   const left = journey ? journey.stops.filter((s) => !s.passed) : [];
   const trainCancelled = Boolean(journey && (target?.cancelled || (left.length > 0 && left.every((s) => s.cancelled))));
+  // Stopp, kortad resa eller buss på vägen dit (simuleringen 8 dec 2026: kortet sade
+  // "Framme i Lund C 17:40" medan tåget stod still med "Invänta tid").
+  const tl = journey && target && journey.stops[0] ? trainLive(journey.stops, journey.stops[0].name, target.name) : null;
+  const shortTurn = Boolean(tl?.endsAt && target?.cancelled);
+  const tlWhy = tl?.reason ? ` ${tl.reason.charAt(0).toUpperCase()}${tl.reason.slice(1)}.` : '';
   const arr = target?.arrival;
   const shown = arr?.actual || arr?.estimated;
   const byteArrival = journey && byteStop ? arrivalAt(journey, byteStop) : '';
@@ -229,7 +239,17 @@ export default function MyTrainCard({
         {journey ? `${journey.product} ${journey.number}` : `${t('Tåg', 'Train')} ${train.number}`}
         {journey?.to ? <span style={{ fontWeight: 700, color: colors.textDim }}> {t('mot', 'to')} {journey.to}</span> : null}
       </h2>
-      {trainCancelled && target ? (
+      {shortTurn && target && tl ? (
+        <p role="alert" style={{ margin: '6px 0 0', fontSize: 'var(--fs-3)', fontWeight: 700, color: colors.cancelledText }}>
+          {t(`Tåget slutar i ${tl.endsAt}, ${target.name} är inställt.`, `The train ends at ${tl.endsAt}, ${target.name} is cancelled.`)}
+          <span style={{ fontWeight: 400, color: colors.text }}>
+            {tlWhy}{' '}
+            {tl.departed
+              ? t('Fråga personalen hur du kommer vidare.', 'Ask the staff how to continue.')
+              : t('Kolla med tågbolaget hur du kommer vidare.', 'Check with the train company how to continue.')}
+          </span>
+        </p>
+      ) : trainCancelled && target ? (
         <p role="alert" style={{ margin: '6px 0 0', fontSize: 'var(--fs-3)', fontWeight: 700, color: colors.cancelledText }}>
           {t(`Inställt till ${target.name}.`, `Cancelled to ${target.name}.`)}{' '}
           <span style={{ fontWeight: 400, color: colors.text }}>
@@ -241,7 +261,11 @@ export default function MyTrainCard({
           <span className="rt-dot" aria-hidden="true" />
           {trainPosition(journey.position, lang)}
         </p>
-      ) : journey ? null : notFound ? (
+      ) : journey ? null : failed ? (
+        <p role="alert" style={{ margin: '6px 0 0', fontSize: 'var(--fs-3)', color: colors.errorText }}>
+          {t('Vi når inte Trafikverket just nu. Vi försöker igen varje minut.', "We can't reach Trafikverket right now. We try again every minute.")}
+        </p>
+      ) : notFound ? (
         <p role="alert" style={{ margin: '6px 0 0', fontSize: 'var(--fs-3)', color: colors.errorText }}>
           {t(
             `Hittar inget tåg ${train.number} i dag. Kontrollera numret på biljetten.`,
@@ -254,7 +278,12 @@ export default function MyTrainCard({
       {target && arr && !trainCancelled ? (
         <p style={{ margin: '6px 0 0', fontSize: 'var(--fs-3)' }}>
           {arrived ? t('Kom fram till', 'Arrived at') : t('Framme i', 'Arrives at')} {target.name}{' '}
-          {shown && shown !== arr.scheduled ? (
+          {tl?.unknown && !arrived ? (
+            <>
+              <s style={{ color: colors.textDim }}>{arr.scheduled}</s>{' '}
+              <strong style={{ color: colors.amber, whiteSpace: 'nowrap' }}>{t('ny tid saknas', 'no new time')}</strong>
+            </>
+          ) : shown && shown !== arr.scheduled ? (
             <>
               <s style={{ color: colors.textDim }}>{arr.scheduled}</s>{' '}
               <strong style={{ fontFamily: fonts.display, color: colors.amber, whiteSpace: 'nowrap' }}>
@@ -268,6 +297,15 @@ export default function MyTrainCard({
         </p>
       ) : null}
 
+      {tl && !arrived && !trainCancelled && !shortTurn && (tl.unknown || tl.busFrom || (tl.reason && lateBy > 0)) ? (
+        <p role="alert" style={{ margin: '4px 0 0', fontSize: 'var(--fs-2)', fontWeight: 700, color: colors.amber }}>
+          {tl.busFrom
+            ? t(`Buss ersätter tåget efter ${tl.busFrom}.${tlWhy}`, `A bus replaces the train after ${tl.busFrom}.${tlWhy}`)
+            : tl.unknown
+            ? t(`Trafikverket har ingen ny tid än.${tlWhy} Vi kollar varje minut.`, `Trafikverket has no new time yet.${tlWhy} We check every minute.`)
+            : tlWhy.trim()}
+        </p>
+      ) : null}
       {homeKey && homeShown && !trainCancelled ? (
         <div className="hero-card" style={{ margin: '10px 0 0', padding: '10px 12px' }} role="status">
           <strong style={{ display: 'block', fontFamily: fonts.display, fontSize: 'var(--fs-4)' }}>

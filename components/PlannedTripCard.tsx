@@ -42,8 +42,11 @@ type Live = { rtTime?: string; track?: string; cancelled?: boolean; arrRt?: stri
  * Följer den bokade biljetten: ny tid, spår eller gate, inställd. Tåg från Trafikverket varje
  * minut, flyg från flygplatsens tavla varannan. Bara de sista fyra timmarna före avgång.
  */
-function useAnchorLive(anchor: Anchor | undefined, now: number): Live | null {
+function useAnchorLive(anchor: Anchor | undefined, now: number): { live: Live | null; stale: boolean } {
   const [live, setLive] = useState<Live | null>(null);
+  // Senaste lyckade och misslyckade hämtning: utan svar på fem minuter är läget gammalt.
+  const [lastOk, setLastOk] = useState(0);
+  const [lastFail, setLastFail] = useState(0);
   const dep = anchor ? at(anchor.date, anchor.dep) : 0;
   // Inställt vet man ofta tidigt på dagen: biljetten följs från ett dygn före avgång, inte bara de
   // sista fyra timmarna (granskningen 29 nov: ett inställt tåg stod kvar som "Gå 14:20").
@@ -61,11 +64,15 @@ function useAnchorLive(anchor: Anchor | undefined, now: number): Live | null {
       try {
         if (anchor.kind === 'train') {
           const res = await fetch(`/api/trafik?action=train&number=${encodeURIComponent(anchor.number)}&date=${anchor.date}`);
-          if (!res.ok) return;
+          if (!res.ok) {
+            if (active) setLastFail(Date.now());
+            return;
+          }
           const data = await res.json();
           const next = trainLive(Array.isArray(data.stops) ? data.stops : [], anchor.from, anchor.to);
           if (!next || !active) return;
           setLive(next);
+          setLastOk(Date.now());
         } else if (anchor.airport) {
           const res = await fetch(`/api/trafik?action=flights&airport=${anchor.airport}&direction=departures`);
           if (!res.ok) return;
@@ -79,6 +86,7 @@ function useAnchorLive(anchor: Anchor | undefined, now: number): Live | null {
         }
       } catch {
         // Nästa försök om en stund.
+        if (active) setLastFail(Date.now());
       }
     }
     load();
@@ -91,7 +99,8 @@ function useAnchorLive(anchor: Anchor | undefined, now: number): Live | null {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [anchor?.number, anchor?.date, anchor?.from, anchor?.to, watch]);
-  return live;
+  const stale = watch && lastFail > lastOk && now - lastOk > 5 * 60_000;
+  return { live, stale };
 }
 
 /**
@@ -102,7 +111,7 @@ export default function PlannedTripCard({ planned, now, onRemove, onUpdate }: Pr
   const { t, lang } = useLang();
   const [open, setOpen] = useState(false);
   const { anchor } = planned;
-  const live = useAnchorLive(anchor, now);
+  const { live, stale } = useAnchorLive(anchor, now);
   // Biljettens tid och spår följs live. Förbindelsen dit ligger kvar: en försening kan krympa.
   const trip = anchor ? withAnchorLive(planned.trip, live) : planned.trip;
   const day = dayLabel(trip.depDate, now, lang);
@@ -296,6 +305,84 @@ export default function PlannedTripCard({ planned, now, onRemove, onUpdate }: Pr
   const toward = (l: Ride) => (l.direction ? ` ${t('mot', 'to')} ${place(l.direction)}` : '');
   const row: React.CSSProperties = { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '12px' };
 
+  // Störningar som simuleringen hittade (scripts/simulera, 8 dec 2026). Lagt sist, så att de vinner
+  // över den vanliga nedräkningen. Allt bygger på biljettens live-läge från Trafikverket.
+  const al = anchorRide?.live;
+  if (anchor && anchorRide && al && !anchorCancelled && !al.arrived) {
+    const why = al.reason ? ` ${capital(al.reason)}.` : '';
+    const off = place(anchorRide.to.name);
+    if (al.endsAt) {
+      // Kortad resa: tåget vänder före avstigningen.
+      if (al.departed) {
+        big = t(`Kliv av i ${place(al.endsAt)}`, `Get off at ${place(al.endsAt)}`);
+        sub = t(
+          `Tåget slutar där, ${off} är inställt.${why} Fråga personalen hur du kommer vidare.`,
+          `The train ends there, ${off} is cancelled.${why} Ask the staff how to continue.`
+        );
+      } else {
+        sub = t(`Tåget går bara till ${place(al.endsAt)}, ${off} är inställt.${why}`, `The train only runs to ${place(al.endsAt)}, ${off} is cancelled.${why}`);
+      }
+      hurry = true;
+    } else if (al.busFrom) {
+      // Ersättningsbuss: bytet görs på stationen före.
+      if (al.departed) big = t(`Byt till buss i ${place(al.busFrom)}`, `Change to a bus at ${place(al.busFrom)}`);
+      sub = t(
+        `Buss ersätter tåget efter ${place(al.busFrom)}.${why} Tiden till ${off} kan ändras.`,
+        `A bus replaces the train after ${place(al.busFrom)}.${why} The time to ${off} may change.`
+      );
+      hurry = true;
+    } else if (step.kind === 'before' && step.unknown) {
+      // "Invänta tid" redan vid påstigningen: gå ändå, tåget kan få en tid när som helst.
+      sub = t(
+        `${anchor.label} är försenat och ny tid saknas.${why} Var på ${place(anchorRide.from.name)} i tid ändå.`,
+        `${anchor.label} is delayed with no new time yet.${why} Be at ${place(anchorRide.from.name)} on time anyway.`
+      );
+      hurry = true;
+    } else if (step.kind === 'riding' && step.notLeft) {
+      big = t('Har inte gått än', 'Not left yet');
+      sub = t(
+        `${anchor.label} har inte lämnat ${place(anchorRide.from.name)} än.${why}${step.unknown ? ' Ny tid saknas.' : ''} Vi kollar varje minut.`,
+        `${anchor.label} has not left ${place(anchorRide.from.name)} yet.${why}${step.unknown ? ' No new time yet.' : ''} We check every minute.`
+      );
+      hurry = true;
+    }
+  }
+  // Ankomsttiden gäller inte: ingen ny tid, kortad resa, buss på vägen eller inte avgått.
+  const arrNote =
+    anchor && anchorRide && al && !anchorCancelled && !al.arrived && step.kind !== 'done'
+      ? al.endsAt
+        ? t('inställt', 'cancelled')
+        : al.unknown || al.busFrom || (step.kind === 'riding' && (step.notLeft || step.unknown))
+        ? t('ny tid saknas', 'no new time')
+        : ''
+      : '';
+  // Förseningen äter upp bytet efter biljetten: säg att nästa del inte hinns.
+  const afterAnchor = anchorRide ? trip.legs.slice(trip.legs.indexOf(anchorRide) + 1) : [];
+  const nextRide = afterAnchor.find((l) => l.kind === 'ride') as Ride | undefined;
+  if (anchorRide && nextRide && !anchorCancelled && (anchorRide.to.rtTime || anchorRide.live?.unknown) && step.kind !== 'done' && !(step.kind === 'change' && step.ride === nextRide)) {
+    const date = anchorRide.to.date || trip.depDate;
+    const walk = afterAnchor.find((l) => l.kind === 'walk')?.minutes || 0;
+    const ready = anchorRide.to.rtTime ? at(date, anchorRide.to.rtTime) + walk * 60_000 : Infinity;
+    const leaves = at(nextRide.from.date || date, time(nextRide.from));
+    if (ready > leaves) {
+      const miss = anchorRide.live?.unknown
+        ? t(`Hinner du ${line(nextRide)} ${time(nextRide.from)}? Det vet vi inte förrän tåget har en ny tid.`, `Will you make ${line(nextRide)} at ${time(nextRide.from)}? We won't know until the train has a new time.`)
+        : t(`Du hinner inte ${line(nextRide)} ${time(nextRide.from)} med förseningen. Ta nästa från ${place(nextRide.from.name)}.`, `You won't make ${line(nextRide)} at ${time(nextRide.from)} with the delay. Take the next one from ${place(nextRide.from.name)}.`);
+      sub = sub ? `${sub} ${miss}` : miss;
+      hurry = true;
+    }
+  }
+  // Trafikverket svarar inte: säg att tiden är tidtabellens, och säg aldrig säkert "Framme".
+  if (anchor?.kind === 'train' && stale && !anchorCancelled && !anchorRide?.live?.arrived) {
+    const note = t('Vi når inte Trafikverket just nu, så tiden är tidtabellens.', "We can't reach Trafikverket right now, so this is the timetable.");
+    if (step.kind === 'done') {
+      big = t('Bör vara framme', 'Should be there');
+      sub = t('Vi når inte Trafikverket just nu och vet inte om tåget har kommit.', "We can't reach Trafikverket right now and don't know if the train has arrived.");
+    } else if (step.kind === 'riding' && step.ride === anchorRide) {
+      sub = sub ? `${sub} ${note}` : note;
+    }
+  }
+
   return (
     <section
       // Samma rosa kort som Nästa avgång: ett stort nästa steg, resten under strecket.
@@ -314,7 +401,7 @@ export default function PlannedTripCard({ planned, now, onRemove, onUpdate }: Pr
             ? `${anchor.label} · ${anchor.dep}`
             : anchor?.kind === 'flight'
             ? `${t('Flyget', 'Flight')} ${anchorRide?.from.rtTime || anchor.dep}`
-            : step.kind === 'riding' && step.unknown
+            : arrNote
             ? t('Ankomst okänd', 'Arrival unknown')
             : `${t('Framme', 'Arrive')} ${anchorRide?.to.rtTime || trip.arr}`}
         </span>
@@ -419,9 +506,9 @@ export default function PlannedTripCard({ planned, now, onRemove, onUpdate }: Pr
               {t('Kliv av', 'Get off at')} {place(ride.to.name)}
               {ride.to.track ? ` · ${trackOf(ride, ride.to)}` : ''}
             </span>
-            {step.kind === 'riding' && step.unknown ? (
+            {arrNote && ride === anchorRide ? (
               <span style={{ fontWeight: 700, color: colors.amber, whiteSpace: 'nowrap' }}>
-                <s style={{ fontWeight: 400, color: colors.textDim }}>{time(ride.to)}</s> {t('ny tid saknas', 'no new time')}
+                <s style={{ fontWeight: 400, color: colors.textDim }}>{time(ride.to)}</s> {arrNote}
               </span>
             ) : (
               <span style={{ fontWeight: step.kind === 'riding' ? 700 : 400 }}>{time(ride.to)}</span>
@@ -460,7 +547,7 @@ export default function PlannedTripCard({ planned, now, onRemove, onUpdate }: Pr
           </button>
         ) : (
           <span style={{ fontSize: 'var(--fs-2)', color: colors.textDim }}>
-            {trip.changes === 0 ? t('Inga byten', 'Direct') : t(`${trip.changes} byten`, `${trip.changes} changes`)}
+            {trip.changes === 0 ? t('Inga byten', 'Direct') : trip.changes === 1 ? t('1 byte', '1 change') : t(`${trip.changes} byten`, `${trip.changes} changes`)}
           </span>
         )}
         <span style={{ display: 'flex', marginLeft: 'auto' }}>

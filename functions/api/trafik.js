@@ -616,12 +616,12 @@ async function handleTrain(url, keys, context) {
   const today = swedishDateTime(nowIso).slice(0, 10);
   // Ett bokat tåg en annan dag ("Jag har en biljett"): bara den dagen, högst en månad fram.
   const asked = String(url.searchParams.get('date') || '');
-  const askedOk = /^\d{4}-\d{2}-\d{2}$/.test(asked) && asked >= today && Date.parse(`${asked}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`) <= 31 * 86_400_000;
+  // Också i går: ett bokat tåg som går över midnatt (eller står still till efter midnatt) ska
+  // följas med sitt eget datum. Annars kunde dagens tåg med samma nummer svara i stället.
+  const yesterday = swedishDateTime(new Date(Date.now() - 24 * 3600 * 1000).toISOString()).slice(0, 10);
+  const askedOk = /^\d{4}-\d{2}-\d{2}$/.test(asked) && asked >= yesterday && Date.parse(`${asked}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`) <= 31 * 86_400_000;
   const dates = askedOk ? [asked] : [today];
-  if (!askedOk) {
-    const y = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
-    dates.push(swedishDateTime(y).slice(0, 10));
-  }
+  if (!askedOk) dates.push(yesterday);
   for (const date of dates) {
     const filter = `<AND>
         <EQ name="AdvertisedTrainIdent" value="${number}" />

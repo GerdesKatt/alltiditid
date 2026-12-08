@@ -8,6 +8,10 @@ export type TrainLive = {
   unknown: boolean;
   reason: string;
   where: string;
+  /** Kortad resa: tåget slutar här, före avstigningen. */
+  endsAt: string;
+  /** Ersättningsbuss efter den här stationen. */
+  busFrom: string;
 };
 export function trainLive(stops: unknown[], fromName: string, toName: string): TrainLive | null;
 export const LIVE_AFTER_ARRIVAL_MS: number;

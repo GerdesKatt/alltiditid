@@ -73,6 +73,9 @@ export function withAnchorLive(
     unknown?: boolean;
     reason?: string;
     where?: string;
+    endsAt?: string;
+    busFrom?: string;
+    stale?: boolean;
   } | null
 ): PlanTrip;
 export function lateMinutes(time: string, rtTime: string): number;
