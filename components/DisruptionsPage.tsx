@@ -11,7 +11,7 @@ import { NEAR_KM, matchesQuery, placeFromStops, smartMatch, withNearStops, whenT
 import { loadStopIndex } from '../lib/stopIndex';
 import { stockholmClock } from '../lib/sweTime.mjs';
 
-type Source = { name: string; ok: boolean; missing?: boolean };
+type Source = { name: string; ok: boolean; missing?: boolean; savedAt?: string };
 type Data = { items: PageDisruption[]; sources: Source[]; updatedAt: string };
 
 /** Varannan minut, som serverns cache. Bara när sidan syns. */
@@ -129,6 +129,9 @@ export default function DisruptionsPage() {
   };
   const shown = filtered.filter((d) => d.phase === phase);
   const down = (data?.sources || []).filter((s) => !s.ok && !s.missing);
+  // Den äldsta sparade listan som visas i stället för en källa som inte svarar.
+  const savedAt = down.map((s) => s.savedAt).filter(Boolean).sort()[0];
+  const savedNote = savedAt ? stockholmClock(Date.parse(savedAt)) : '';
 
   let body: React.ReactNode;
   if (!data && !failed) {
@@ -242,8 +245,8 @@ export default function DisruptionsPage() {
           <p role="status" style={{ margin: '12px 0 0', fontSize: 'var(--fs-2)', fontWeight: 700, color: colors.delayedText, display: 'flex', gap: '6px' }}>
             <Icon name="alert" size={16} />
             {t(
-              `${down.map((s) => s.name).join(' och ')} svarar inte just nu. Det som saknas därifrån kan ändå gälla.`,
-              `${down.map((s) => s.name).join(' and ')} is not responding right now. Disruptions from there may still apply.`
+              `${down.map((s) => s.name).join(' och ')} svarar inte just nu. ${savedNote ? `Visar listan från ${savedNote}.` : 'Det som saknas därifrån kan ändå gälla.'}`,
+              `${down.map((s) => s.name).join(' and ')} is not responding right now. ${savedNote ? `Showing the list from ${savedNote}.` : 'Disruptions from there may still apply.'}`
             )}
           </p>
         ) : null}

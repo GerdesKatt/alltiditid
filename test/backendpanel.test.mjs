@@ -62,3 +62,38 @@ test('SMHI: bara SNOW1g, PMP3g är avstängt', () => {
   assert.equal(urls.length, 1);
   assert.match(urls[0], /snow1g/);
 });
+
+test('ResRobot: varje sorts anrop har eget tak', async () => {
+  const { resrobotPart, RESROBOT_CALLS_PER_DAY } = await import('../functions/api/trafik.js');
+  assert.equal(resrobotPart('https://api.resrobot.se/v2.1/location.nearbystops?x'), 'resrobot-nara');
+  assert.equal(resrobotPart('https://api.resrobot.se/v2.1/location.name?input=a'), 'resrobot-sok');
+  assert.equal(resrobotPart('https://api.resrobot.se/v2.1/departureBoard?id=1'), 'resrobot-tavla');
+  assert.equal(resrobotPart('https://api.resrobot.se/v2.1/trip?originId=1'), '');
+  // 200 000 per 30 dagar.
+  assert.ok(RESROBOT_CALLS_PER_DAY * 30 <= 200000);
+});
+
+test('ResRobot: dygnstaket nått ger 429 utan anrop', async () => {
+  const { onRequest } = await import('../functions/api/trafik.js');
+  const calls = [];
+  globalThis.fetch = async (u) => {
+    calls.push(String(u));
+    return new Response('{}', { status: 404 });
+  };
+  // D1 som säger att dagens anrop redan är slut.
+  const db = { prepare: () => ({ run: async () => ({}), bind: () => ({ first: async () => ({ n: 999999 }) }) }) };
+  await onRequest({
+    request: new Request('https://alltiditid.se/api/trafik?action=search&q=Halmstad'),
+    env: { TRAFIKLAB_RESROBOT_KEY: 'rr', HISTORY: db },
+    waitUntil() {},
+  });
+  assert.ok(!calls.some((c) => c.includes('api.resrobot.se')), 'inget anrop till ResRobot');
+});
+
+test('Swedavia: reservnyckel bara om den finns och skiljer sig', async () => {
+  const { swedaviaBackupKey } = await import('../functions/api/trafik.js');
+  assert.equal(swedaviaBackupKey('/flightinfo/v2/ARN/departures/2026-12-09', { SWEDAVIA_FLIGHTINFO_KEY_SECONDARY: 'b' }, 'a'), 'b');
+  assert.equal(swedaviaBackupKey('/waittimepublic/v2/airports/ARN', { SWEDAVIA_WAITTIME_KEY_SECONDARY: 'w' }, 'a'), 'w');
+  assert.equal(swedaviaBackupKey('/flightinfo/v2/ARN/departures/2026-12-09', {}, 'a'), '');
+  assert.equal(swedaviaBackupKey('/flightinfo/v2/ARN/departures/2026-12-09', { SWEDAVIA_FLIGHTINFO_KEY_SECONDARY: 'a' }, 'a'), '');
+});
