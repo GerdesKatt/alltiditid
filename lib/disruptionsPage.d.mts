@@ -10,6 +10,8 @@ export type PageDisruption = {
   end?: number;
   phase: 'now' | 'planned';
   severity: number;
+  /** Regionalt trafikbolags län, t.ex. "Skåne" (lib/serviceAlerts.mjs). */
+  region?: string;
   /** Stationernas lägen [lat, lon] (järnvägen). */
   pts?: [number, number][];
   /** Varningsområdets ytterkanter [syd, väst, nord, öst] (SMHI). */

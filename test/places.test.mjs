@@ -131,7 +131,8 @@ test('action=plan: ett valt förslag söks inte upp igen', async () => {
   assert.equal(res.status, 200);
   assert.equal(body.toKind, 'poi');
   assert.equal(body.toType, 'hotel');
-  assert.equal(urls.length, 1, 'bara resan, ingen location.name');
+  // Resan hämtar också störningslistorna (lib/legNotes.mjs); här räknas bara ResRobot.
+  assert.equal(urls.filter((u) => /resrobot|\/trip\?|location\./.test(u)).length, 1, 'bara resan, ingen location.name');
   const stop = await onRequest({
     request: new Request('https://alltiditid.se/api/trafik?action=plan', {
       method: 'POST',
@@ -141,7 +142,7 @@ test('action=plan: ett valt förslag söks inte upp igen', async () => {
     waitUntil() {},
   });
   assert.equal(stop.status, 200);
-  assert.ok(urls.at(-1).includes('destId=740001618'));
+  assert.ok(urls.filter((u) => u.includes('/trip?')).at(-1).includes('destId=740001618'));
 });
 
 test('action=places: fungerar utan Trafiklab-nyckel och rangordnar', async () => {

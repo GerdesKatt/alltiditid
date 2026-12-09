@@ -38,7 +38,9 @@ import { NOTE_FIELDS, announcementNotes, expectedIso } from '../../lib/trainNote
 import { occupancyLevel } from '../../lib/occupancy.mjs';
 import { pickRideTrip } from '../../lib/rideLive.mjs';
 import { SMHI_WARNINGS, activeWarnings, warningsAt } from '../../lib/weatherWarnings.mjs';
-import { PLANNED_DAYS, parseSlDeviations, parseVtSituations, railItems, sortItems, weatherItems } from '../../lib/disruptionsPage.mjs';
+import { PLANNED_DAYS, parseSlDeviations, parseVtSituations, railItems, sortItems, weatherItems, fold as foldText } from '../../lib/disruptionsPage.mjs';
+import { ALERT_OPERATORS, alertItems, lineMentioned, readServiceAlerts } from '../../lib/serviceAlerts.mjs';
+import { legNotes } from '../../lib/legNotes.mjs';
 import { NOBIL_SEARCH, OVERPASS, PARK_RADIUS_M, overpassQuery, parseNobil, parseOverpass } from '../../lib/carPark.mjs';
 import { DB_OPENBOARDS, DB_STADA, DE_PREFIX, dbBoard, evaOf, knownStationHits, openBoardsRequest, stadaHits } from '../../lib/germany.mjs';
 import { createBadQueryMemo, tvQueryLabel } from '../../lib/tvQuery.mjs';
@@ -2569,6 +2571,18 @@ async function handlePlan(request, keys, context) {
 
   // Sista promenaden till ett område eller en adress: målets namn, aldrig koordinater.
   trips = nameEnds(trips, { from: fromLabel, to: destName });
+  // Störningar på resans delar (Nils 9 dec 2026): samma listor som sidan Störningar. Regionala
+  // bolag hämtas bara för de bolag som finns i resorna; övriga läses ur cachen. Får aldrig stoppa sökningen.
+  try {
+    const ops = Array.from(new Set(trips.flatMap((tr) => tr.legs.filter((l) => l.kind === 'ride').map((l) => gtfsOperator({ name: l.operator || l.agency || '' })))));
+    const all = await Promise.race([
+      gatherDisruptions(env, context, { regional: ops.slice(0, 3) }),
+      new Promise((resolve) => setTimeout(() => resolve(null), 2500)),
+    ]);
+    if (all) trips = trips.map((tr) => legNotes(tr, all.items, { now: all.now }));
+  } catch {
+    // Resorna utan störningstexter.
+  }
 
   const data = {
     ...(farStart ? { farStart } : {}),
@@ -3441,6 +3455,27 @@ async function handleBoard(url, keys, context) {
       }
     } catch {
       // Tavlan utan vädervarningar.
+    }
+  }
+  // Regionala störningar för hela linjer (Skånetrafiken, UL m.fl.), för linjerna på tavlan eller
+  // där hållplatsen nämns. Får aldrig stoppa tavlan.
+  if (keys.gtfsRt && !at && direction === 'departures') {
+    try {
+      const ops = Array.from(new Set(timed.map((d) => gtfsOperator({ name: d._agency })).filter((op) => ALERT_OPERATORS.some((o) => o[0] === op)))).slice(0, 3);
+      const lists = await Promise.all(ops.map((op) => operatorAlerts(keys.gtfsRt, op, context)));
+      const stopWord = foldText(String(url.searchParams.get('stopName') || boards[0].stopName || '').replace(/\s+(c|central|centralstation|station|resecentrum|busstation|terminal)$/i, ''));
+      const now = Date.now();
+      for (const a of refreshPhase(lists.flat(), now)) {
+        if (a.phase !== 'now') continue;
+        const lines = Array.from(new Set(departures.filter((d) => lineMentioned(a.lines, d.line)).map((d) => d.line)));
+        const hay = foldText(`${a.title} ${a.text}`);
+        const named = stopWord.length >= 3 && new RegExp(`(^|[^a-z0-9])${stopWord.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z0-9]|$)`).test(hay);
+        if (!lines.length && !named) continue;
+        const text = a.text ? `${a.title}. ${a.text}`.replace(/\.\.\s/, '. ').slice(0, 300) : a.title;
+        stopDisruptions.push({ text, lines, from: a.from, importance: 5 - a.severity });
+      }
+    } catch {
+      // Tavlan utan regionala störningar.
     }
   }
   const grouped = groupDisruptions(departures, stopDisruptions);
@@ -5177,42 +5212,108 @@ async function fetchVtSituations(env, context, status = {}) {
  * (cachade 2–10 min), så antalet anrop beror inte på antalet besökare. Varje källa
  * får fela för sig; sidan säger då vilken som inte svarar i stället för att vara tom.
  */
-async function handleDisruptions(env, context) {
+/**
+ * Regionala störningar (GTFS Sweden 3 ServiceAlerts) per operatör, cachade 20 min. Samma
+ * nyckel och månadskvot som fordonspositionerna, så egen dygnsgräns. När gränsen är nådd
+ * eller flödet inte svarar används den senaste listan (högst 12 h gammal).
+ */
+const ALERTS_TTL = 20 * 60;
+const ALERTS_STALE_TTL = 12 * 3600;
+const GTFS_ALERTS_DAILY_LIMIT = 200;
+
+/** Listan för en operatör. mayFetch false: bara det som redan finns i cachen. */
+async function operatorAlerts(key, operator, context, mayFetch = true, status = {}) {
+  const meta = ALERT_OPERATORS.find((o) => o[0] === operator);
+  if (!meta || !key) return [];
+  const fresh = new Request(`https://cache.alltiditid.se/gtfs-rt/${operator}/alerts-v1`);
+  const stale = new Request(`https://cache.alltiditid.se/gtfs-rt/${operator}/alerts-stale-v1`);
+  const read = async (req) => {
+    const hit = await cacheGet(req);
+    if (!hit) return null;
+    try {
+      return await hit.json();
+    } catch {
+      return null;
+    }
+  };
+  const cached = await read(fresh);
+  if (cached) return cached;
+  const old = async () => (await read(stale)) || [];
+  if (!mayFetch || !(await allowCall(context && context.env, 'gtfsrt-alerts', GTFS_ALERTS_DAILY_LIMIT))) return old();
+  try {
+    const res = await upstreamFetch(
+      `https://opendata.samtrafiken.se/gtfs-rt-sweden/${operator}/ServiceAlertsSweden.pb?key=${encodeURIComponent(key)}`,
+      { signal: AbortSignal.timeout(6000) }
+    );
+    if (!res.ok) throw new Error(`ServiceAlerts ${res.status}`);
+    const items = alertItems(readServiceAlerts(new Uint8Array(await res.arrayBuffer())), operator, meta[1], meta[2], Date.now());
+    const body = JSON.stringify(items);
+    await cachePut(fresh, new Response(body, { headers: { 'Cache-Control': `max-age=${ALERTS_TTL}` } }), context);
+    await cachePut(stale, new Response(body, { headers: { 'Cache-Control': `max-age=${ALERTS_STALE_TTL}` } }), context);
+    return items;
+  } catch {
+    status.failed = (status.failed || 0) + 1;
+    return old();
+  }
+}
+
+/** Fas och slut räknas om med aktuell tid: cachade listor kan ha det som hunnit ta slut. */
+function refreshPhase(list, now) {
+  return (list || []).filter((d) => !(d.end < now)).map((d) => ({ ...d, phase: d.start > now + 30 * 60_000 ? 'planned' : 'now' }));
+}
+
+/**
+ * Alla störningslistor för hela landet. `regional`: vilka regionala operatörer som får hämtas
+ * (övriga bara ur cachen). Används av sidan Störningar och av reseplaneraren.
+ */
+async function gatherDisruptions(env, context, { regional = ALERT_OPERATORS.map((o) => o[0]) } = {}) {
   const now = Date.now();
   const key = env && env.TRAFIKVERKET_API_KEY;
-  const st = { tv: {}, sl: {}, vt: {}, smhi: {} };
+  const gtfsKey = gtfsKeyFrom(env).value;
+  const st = { tv: {}, sl: {}, vt: {}, smhi: {}, reg: {} };
   const safe = (p) => p.catch(() => null);
-  const [stations, rail, sl, vt, weather] = await Promise.all([
+  const [stations, rail, sl, vt, weather, ...regionalLists] = await Promise.all([
     key ? safe(fetchTrafikverketStations(key, context)) : [],
     key ? safe(fetchTrainMessages(key, context, st.tv)) : ((st.tv.missing = true), []),
     safe(fetchSlDeviations(context, st.sl)),
     safe(fetchVtSituations(env, context, st.vt)),
     safe(fetchWeatherWarnings(context, st.smhi)),
+    ...ALERT_OPERATORS.map(([op]) => (gtfsKey ? safe(operatorAlerts(gtfsKey, op, context, regional.includes(op), st.reg)) : [])),
   ]);
+  if (!gtfsKey) st.reg.missing = true;
   const name = stationNamer(stations || []);
   const bySig = new Map((stations || []).map((s) => [s.signature, s]));
   const items = sortItems([
     ...railItems(rail || [], name, now, (sig) => bySig.get(sig) || null),
-    // Cachade listor kan innehålla det som hunnit ta slut: phaseOf körs om med aktuell tid.
-    ...(sl || []).filter((d) => !(d.end < now)).map((d) => ({ ...d, phase: d.start > now + 30 * 60_000 ? 'planned' : 'now' })),
-    ...(vt || []).filter((d) => !(d.end < now)).map((d) => ({ ...d, phase: d.start > now + 30 * 60_000 ? 'planned' : 'now' })),
+    ...refreshPhase(sl, now),
+    ...refreshPhase(vt, now),
+    ...refreshPhase(regionalLists.flat(), now),
     ...weatherItems(weather || [], now),
   ]);
   const source = (label, s, list) => ({ name: label, ok: !s.failed && !s.missing && list !== null, ...(s.missing ? { missing: true } : {}) });
-  return jsonResponse(
-    {
-      items,
-      sources: [
-        source('Trafikverket', st.tv, rail),
-        source('SL', st.sl, sl),
-        source('Västtrafik', st.vt, vt),
-        source('SMHI', st.smhi, weather),
-      ],
-      updatedAt: new Date(now).toISOString(),
-    },
-    200,
-    { 'Cache-Control': 'public, max-age=60' }
-  );
+  return {
+    items,
+    stations: stations || [],
+    sources: [
+      source('Trafikverket', st.tv, rail),
+      source('SL', st.sl, sl),
+      source('Västtrafik', st.vt, vt),
+      // Regionala bolag: fel bara om fler än hälften inte svarade.
+      { name: 'Regionala trafikbolag', ok: !st.reg.missing && !((st.reg.failed || 0) > ALERT_OPERATORS.length / 2), ...(st.reg.missing ? { missing: true } : {}) },
+      source('SMHI', st.smhi, weather),
+    ],
+    now,
+  };
+}
+
+/**
+ * GET action=disruptions: sidan Störningar. Allt kommer ur listor för hela landet
+ * (cachade 2–20 min), så antalet anrop beror inte på antalet besökare. Varje källa
+ * får fela för sig; sidan säger då vilken som inte svarar i stället för att vara tom.
+ */
+async function handleDisruptions(env, context) {
+  const { items, sources, now } = await gatherDisruptions(env, context);
+  return jsonResponse({ items, sources, updatedAt: new Date(now).toISOString() }, 200, { 'Cache-Control': 'public, max-age=60' });
 }
 
 async function route(context) {
