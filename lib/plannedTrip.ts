@@ -20,6 +20,8 @@ export type PlanLeg =
       to: PlanPoint;
       minutes: number;
       cancelled: boolean;
+      /** Störningar som gäller när delen går (lib/legNotes.mjs), högst två. */
+      notes?: { text: string; from: string }[];
       /** Den bokade biljetten (tåg eller flyg) som resten av resan byggs runt. */
       anchor?: boolean;
       /** Biljettens läge från Trafikverket, när tåget följs live (sparas inte). */

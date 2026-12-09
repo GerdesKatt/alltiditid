@@ -22,6 +22,8 @@ const GROUPS: { from: string; label: string; labelEn: string }[] = [
   { from: 'Trafikverket', label: 'Järnvägen i hela Sverige', labelEn: 'Railways, all of Sweden' },
   { from: 'SL', label: 'Stockholm', labelEn: 'Stockholm' },
   { from: 'Västtrafik', label: 'Västra Götaland', labelEn: 'Western Sweden' },
+  // Skånetrafiken, UL, Östgötatrafiken med flera (GTFS Sweden 3 ServiceAlerts).
+  { from: '*region', label: 'Övriga Sverige: regionala trafikbolag', labelEn: 'Rest of Sweden: regional operators' },
   { from: 'SMHI', label: 'Väder som kan påverka trafiken', labelEn: 'Weather that may affect traffic' },
 ];
 
@@ -150,7 +152,7 @@ export default function DisruptionsPage() {
     );
   } else {
     body = GROUPS.map((g) => {
-      const list = shown.filter((d) => d.from === g.from);
+      const list = shown.filter((d) => (g.from === '*region' ? Boolean(d.region) : d.from === g.from && !d.region));
       if (list.length === 0) return null;
       return (
         <section key={g.from} aria-labelledby={`grupp-${g.from}`} style={{ marginTop: '24px' }}>
@@ -178,6 +180,7 @@ export default function DisruptionsPage() {
                   <p style={{ margin: '4px 0 0', fontSize: 'var(--fs-2)', lineHeight: 1.5, color: colors.textSoft }}>{inSenderName(d.text, d.from)}</p>
                 ) : null}
                 <p style={{ margin: '4px 0 0', fontSize: 'var(--fs-2)', color: colors.textDim }}>
+                  {d.region ? `${d.region} · ` : ''}
                   {d.stops.length ? `${d.stops.join(', ')} · ` : ''}
                   {whenText(d, now, lang)}
                   {d.from !== 'SMHI' ? ` · ${t(`Meddelande från ${d.from}`, `Message from ${d.from}`)}` : ''}
@@ -201,8 +204,8 @@ export default function DisruptionsPage() {
         <h1 style={{ fontSize: 'var(--fs-5)', fontWeight: 800, margin: '16px 0 4px' }}>{t('Störningar', 'Disruptions')}</h1>
         <p style={{ margin: '0 0 12px', fontSize: 'var(--fs-2)', color: colors.textSoft, lineHeight: 1.5 }}>
           {t(
-            'Allt vi vet om störningar i trafiken, på ett ställe: järnvägen i hela Sverige, Stockholm, Västra Götaland och vädret. Uppdateras varannan minut.',
-            'Everything we know about traffic disruptions in one place: railways across Sweden, Stockholm, Western Sweden and the weather. Updated every two minutes.'
+            'Allt vi vet om störningar i trafiken, på ett ställe: järnvägen i hela Sverige, lokaltrafiken i Stockholm, Västra Götaland och de flesta andra län, och vädret.',
+            'Everything we know about traffic disruptions in one place: railways across Sweden, local transport in Stockholm, Western Sweden and most other counties, and the weather.'
           )}
         </p>
         <label htmlFor="storning-filter" className="sr-only">
@@ -245,8 +248,8 @@ export default function DisruptionsPage() {
         <div aria-live="polite">{body}</div>
         <p style={{ margin: '28px 0 0', fontSize: 'var(--fs-2)', color: colors.textDim, lineHeight: 1.5 }}>
           {t(
-            'Övriga regioner (Skåne, Uppsala, Östergötland med flera): störningarna syns på hållplatsens avgångar. Kontrollera alltid trafikbolagets information på plats.',
-            'Other regions (Skåne, Uppsala, Östergötland and more): disruptions are shown on the stop’s departures. Always check the operator’s information on site.'
+            'Lokaltrafiken i Halland, Sörmland, Jämtland, Västerbotten och Norrbotten saknas här; deras störningar syns på hållplatsens avgångar. Kontrollera alltid trafikbolagets information på plats.',
+            'Local transport in Halland, Sörmland, Jämtland, Västerbotten and Norrbotten is missing here; their disruptions are shown on the stop’s departures. Always check the operator’s information on site.'
           )}
           {data ? ` ${t('Uppdaterad', 'Updated')} ${stockholmClock(Date.parse(data.updatedAt))}.` : ''}
         </p>

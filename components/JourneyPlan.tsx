@@ -12,6 +12,7 @@ import { listKey } from '../lib/listKeys';
 import PlaceSuggest, { placeDetail, type ChosenPlace } from './PlaceSuggest';
 import { stockholmDay } from '../lib/sweTime.mjs';
 import { spotName } from '../lib/stopText';
+import { inSenderName } from '../lib/disruptionText.mjs';
 import TicketPicker from './TicketPicker';
 import { loadStopIndex } from '../lib/stopIndex';
 import { stationByName } from '../lib/carInstead.mjs';
@@ -781,6 +782,13 @@ export default function JourneyPlan({ goal, place, onPlace, fromId, fromName, st
                       <span style={{ flexBasis: '100%', fontSize: 'var(--fs-2)', color: colors.textDim }}>
                         {rides.map(rideLabel).join(' → ')}
                       </span>
+                      {/* Störning på någon del (lib/legNotes.mjs): syns innan man öppnar resan. */}
+                      {rides.some((l) => l.kind === 'ride' && l.notes?.length) ? (
+                        <span style={{ flexBasis: '100%', display: 'inline-flex', gap: '4px', alignItems: 'center', fontSize: 'var(--fs-2)', fontWeight: 700, color: colors.delayedText }}>
+                          <Icon name="alert" size={14} />
+                          {t('Störning på resan', 'Disruption on this trip')}
+                        </span>
+                      ) : null}
                       {tag ? (
                         <span style={{ ...label, flexBasis: '100%', marginTop: '2px', color: i === 0 ? colors.text : colors.textDim }}>
                           {tag}
@@ -902,6 +910,16 @@ export function LegRow({ leg }: { leg: Leg }) {
           {leg.direction ? ` ${t('mot', 'to')} ${leg.direction}` : ''}
         </strong>
         {leg.cancelled ? <span style={{ display: 'block', color: colors.amber, fontWeight: 700 }}>{t('Inställd', 'Cancelled')}</span> : null}
+        {(leg.notes || []).map((n) => (
+          <span key={n.text} style={{ display: 'flex', gap: '4px', margin: '2px 0', color: colors.delayedText, fontWeight: 700 }}>
+            <span style={{ flex: 'none' }}>
+              <Icon name="alert" size={14} />
+            </span>
+            <span>
+              {inSenderName(n.text, n.from)} <span style={{ fontWeight: 400, color: colors.textDim }}>({n.from})</span>
+            </span>
+          </span>
+        ))}
         <span style={{ display: 'block' }}>
           {time(leg.from)} {spotName(leg.from.name, t('start', 'start'))}
           {leg.from.track ? `, ${trackText(leg.mode, leg.from.track, t)}` : ''}
