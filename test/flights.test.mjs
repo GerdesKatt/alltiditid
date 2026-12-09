@@ -245,3 +245,15 @@ test('API: vald kommande dag hämtar två UTC-datum och visar bara den dagen', a
     globalThis.fetch = realFetch;
   }
 });
+
+test('omdirigerat flyg känns igen (DIV eller statustext), och landing() säger det', async () => {
+  const { landing } = await import('../lib/flightLive.mjs');
+  const a = normalizeFlight({ flightId: 'SK1415', departureAirportSwedish: 'Stockholm', arrivalTime: { scheduledUtc: utcIn(20) }, locationAndStatus: { flightLegStatus: 'DIV' } }, 'arrivals');
+  assert.equal(a.diverted, true);
+  assert.notEqual(a.status, 'cancelled');
+  const b = normalizeFlight({ flightId: 'SK1415', departureAirportSwedish: 'Stockholm', arrivalTime: { scheduledUtc: utcIn(20) }, locationAndStatus: { flightLegStatusSwedish: 'Omdirigerad' } }, 'arrivals');
+  assert.equal(b.diverted, true);
+  assert.equal(landing(b).diverted, true);
+  const c = normalizeFlight({ flightId: 'SK1415', departureAirportSwedish: 'Stockholm', arrivalTime: { scheduledUtc: utcIn(20) } }, 'arrivals');
+  assert.equal(c.diverted, undefined);
+});
