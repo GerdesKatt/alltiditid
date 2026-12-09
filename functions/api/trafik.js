@@ -3553,9 +3553,10 @@ const FLIGHT_NEAR_DAYS = 3;
 const FLIGHT_NEAR_CACHE_SECONDS = 3600;
 const FLIGHT_FAR_CACHE_SECONDS = 6 * 3600;
 const WAIT_CACHE_SECONDS = 300;
-// Summan av Swedavias dygnsgränser (tavlan 150 + köer 120 + prognos 20 + dagväljaren 40 = 330)
-// ryms i gratisplanens 10 000 anrop i månaden (333 per dygn), även i värsta fall.
-const WAIT_CALLS_PER_DAY = 120;
+// Summan av Swedavias dygnsgränser (tavlan 150 + köer 110 + prognos 20 + dagväljaren 40 = 320)
+// ryms i gratisplanens 10 000 anrop i månaden även en månad med 31 dagar (320 × 31 = 9 920).
+// Med 120 blev det 330 × 31 = 10 230, över gränsen (buggpanelen).
+const WAIT_CALLS_PER_DAY = 110;
 /** Körtider per dygn (Geoapify, 1 kredit var). Gratisplanen har 3 000 krediter som delas med adressökningen. */
 const DRIVE_CALLS_PER_DAY = 1500;
 const DRIVE_CACHE_SECONDS = 600;
