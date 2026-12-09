@@ -109,6 +109,8 @@ export type Flight = {
   gateTextEn?: string;
   /** Bagageband för ankomster. */
   belt?: string;
+  /** Gaten före ett byte, i tio minuter (sätts i appen). */
+  previousGate?: string;
   checkIn?: string;
   codeshare?: string[];
   remarks?: string[];

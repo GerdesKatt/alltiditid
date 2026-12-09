@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { markTrackChanges } from '../lib/trackChanges.mjs';
 import type { BoardDirection, Flight, SecurityQueue } from '../lib/types';
 import { AIRPORTS, airportByIata, dayChip, dayHeading, flightDays, flightMatches, futureFlightDay, otherAirports } from '../lib/flights.mjs';
 import { parseLocal } from '../lib/lineFormat';
@@ -82,6 +83,8 @@ export default function FlightView({ initialAirport }: Props) {
   const [airport, setAirport] = useState(initialAirport && airportByIata(initialAirport) ? initialAirport.toUpperCase() : 'ARN');
   const [direction, setDirection] = useState<BoardDirection>('departures');
   const [flights, setFlights] = useState<Flight[]>([]);
+  // Gaten för varje flyg vid förra hämtningen, så att ett gatebyte kan visas.
+  const gateMemory = useRef(new Map());
   const [queues, setQueues] = useState<SecurityQueue[]>([]);
   const [securityOpen, setSecurityOpen] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -135,7 +138,10 @@ export default function FlightView({ initialAirport }: Props) {
             // Egen text, aldrig serverns feltext rakt av (UX-revisionen, fynd 3).
             setError(t('Flygen gick inte att hämta just nu.', 'The flights could not be loaded right now.'));
           } else {
-            setFlights(Array.isArray(data.flights) ? data.flights : []);
+            // Gatebytet syns i tio minuter ("Gate F9, var F4"), som spårbyten på tavlan.
+            const list: Flight[] = Array.isArray(data.flights) ? data.flights : [];
+            const marked = markTrackChanges(gateMemory.current, list.map((x) => ({ ...x, track: x.gate || '' })), Date.now()) as (Flight & { track?: string; previousTrack?: string })[];
+            setFlights(marked.map(({ track: _t, previousTrack, ...x }) => (previousTrack && x.gate ? { ...x, previousGate: previousTrack } : x)));
             setUpdatedAt(data.updatedAt || null);
             setStale(Boolean(data.stale));
             setError(null);
@@ -607,7 +613,11 @@ function FlightRow({
   const delayed = f.status === 'delayed';
   const left = countdown(f, now, lang);
   const statusText = flightStatus(lang === 'en' && f.statusTextEn ? f.statusTextEn : f.statusText, lang);
-  const where = !arrivals && f.gate ? `Gate ${f.gate}` : arrivals && f.belt ? `${t('Band', 'Belt')} ${f.belt}` : '';
+  const where = !arrivals && f.gate
+    ? `Gate ${f.gate}${f.previousGate ? ` (${t('ny', 'new')}, ${t('var', 'was')} ${f.previousGate})` : ''}`
+    : arrivals && f.belt
+    ? `${t('Band', 'Belt')} ${f.belt}`
+    : '';
   // Kötiden nu gäller bara om flyget går inom tre timmar; senare säger "Brukar vara" mer.
   const departsAt = parseLocal(f.expectedAt);
   const soon = departsAt !== null && departsAt - now < 3 * 3600_000;

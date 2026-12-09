@@ -19,6 +19,8 @@ const REFRESH_MS = 120_000;
 
 /** Grupperna i den ordning de visas, med vilken källa som fyller dem. */
 const GROUPS: { from: string; label: string; labelEn: string }[] = [
+  // Krisinformation.se: myndigheternas råd (storm, stängda vägar, kris).
+  { from: 'Krisinformation', label: 'Råd från myndigheterna', labelEn: 'Advice from the authorities' },
   { from: 'Trafikverket', label: 'Järnvägen i hela Sverige', labelEn: 'Railways, all of Sweden' },
   { from: 'SL', label: 'Stockholm', labelEn: 'Stockholm' },
   { from: 'Västtrafik', label: 'Västra Götaland', labelEn: 'Western Sweden' },
@@ -167,7 +169,7 @@ export default function DisruptionsPage() {
           <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
             {list.map((d, i) => (
               <li key={`${d.id}-${i}`} style={{ padding: '12px 0', borderBottom: `1px solid ${colors.border}` }}>
-                {d.lines.length && d.lines[0] !== 'Tåg' && d.lines[0] !== 'Väder' ? (
+                {d.lines.length && d.lines[0] !== 'Tåg' && d.lines[0] !== 'Väder' && d.lines[0] !== 'Råd' ? (
                   <p style={{ margin: '0 0 2px', fontSize: 'var(--fs-2)', fontWeight: 700, color: d.phase === 'now' ? colors.delayedText : colors.textSoft }}>
                     {formatLines(d.lines.slice(0, 12), lang)}
                     {d.lines.length > 12 ? ` +${d.lines.length - 12}` : ''}
