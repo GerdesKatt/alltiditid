@@ -59,7 +59,9 @@ type Props = {
  * säkerhetskontrollen på Arlanda, Landvetter och Bromma.
  */
 /** Kötid som text: "Ingen kö" i stället för "0 min", som läses som ett fel. */
-function queueLabel(minutes: number, t: (sv: string, en: string) => string): string {
+function queueLabel(minutes: number, t: (sv: string, en: string) => string, overflow?: boolean): string {
+  // Kön når förbi Swedavias sensorer: tiden är för låg, så visa den som "minst".
+  if (overflow) return t(`Minst ${Math.max(minutes, 1)} min`, `At least ${Math.max(minutes, 1)} min`);
   return minutes <= 0 ? t('Ingen kö', 'No queue') : `${minutes} min`;
 }
 
@@ -450,7 +452,7 @@ export default function FlightView({ initialAirport }: Props) {
                 .map((q) => (
                   <span key={q.name} style={{ whiteSpace: 'nowrap' }}>
                     {queueShortName(q, queues)}{' '}
-                    <strong style={{ fontFamily: fonts.display, color: q.minutes >= 20 ? colors.amber : colors.text }}>{queueLabel(q.minutes, t)}</strong>
+                    <strong style={{ fontFamily: fonts.display, color: q.minutes >= 20 || q.overflow ? colors.amber : colors.text }}>{queueLabel(q.minutes, t, q.overflow)}</strong>
                   </span>
                 ))}
             </span>
@@ -485,7 +487,7 @@ export default function FlightView({ initialAirport }: Props) {
                 const cell = (q: typeof regular, pad: string) => (
                   <td style={{ textAlign: 'right', padding: pad, whiteSpace: 'nowrap' }}>
                     {q ? (
-                      <strong style={{ fontFamily: fonts.display, color: q.minutes >= 20 ? colors.amber : colors.text }}>{queueLabel(q.minutes, t)}</strong>
+                      <strong style={{ fontFamily: fonts.display, color: q.minutes >= 20 || q.overflow ? colors.amber : colors.text }}>{queueLabel(q.minutes, t, q.overflow)}</strong>
                     ) : (
                       <span style={{ color: colors.textDim }}>–</span>
                     )}
@@ -685,7 +687,7 @@ function FlightRow({
     .map((name) => {
       const regular = queues.find((q) => q.name === name && !q.fastTrack);
       const fast = queues.find((q) => q.name === name && q.fastTrack);
-      return `${name}: ${[regular ? queueLabel(regular.minutes, t) : '', fast ? `FastTrack ${queueLabel(fast.minutes, t)}` : '']
+      return `${name}: ${[regular ? queueLabel(regular.minutes, t, regular.overflow) : '', fast ? `FastTrack ${queueLabel(fast.minutes, t, fast.overflow)}` : '']
         .filter(Boolean)
         .join(' · ')}`;
     })

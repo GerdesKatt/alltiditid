@@ -114,5 +114,7 @@ export type SecurityQueue = {
   terminal?: string;
   minutes: number;
   fastTrack?: boolean;
+  /** Kön går förbi sensorerna: väntan är minst `minutes`. */
+  overflow?: boolean;
   at?: string;
 };
