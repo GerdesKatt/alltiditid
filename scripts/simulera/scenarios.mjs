@@ -399,3 +399,84 @@ SCENARIOS.push(
     good: 'Räkna på den planerade tiden 17:55, inte tidtabellens 17:40.',
   }
 );
+
+// ── Omgång 4 (Nils 9 dec 2026: "gör fler testskott på blindspots") ──────────────────────────
+
+SCENARIOS.push(
+  {
+    id: 'sparandring-pastigning',
+    title: 'Spårändring på Stockholm C: 12a blir 14 före avgång',
+    to: 'Lund C',
+    before: true,
+    at: [['13:05', { 'Stockholm C': { track: '14', dev: ['Spårändrat'] } }, { plan: { must: ['Spår 14'], not: ['Spår 12a'] } }]],
+    good: 'Nya spåret, 14. Aldrig det gamla 12a.',
+  },
+  {
+    id: 'gatt-utan-dig',
+    title: 'Tåget har gått från Stockholm C och du var inte ombord',
+    to: 'Lund C',
+    before: true,
+    at: [['13:31', ranUntil('Stockholm C'), { plan: { not: ['Går om', 'Spring'] } }]],
+    good: 'Ingen nedräkning till ett tåg som redan gått.',
+  },
+  {
+    id: 'flodet-nere-fore',
+    title: 'Trafikverket svarar inte, före avgång',
+    to: 'Lund C',
+    before: true,
+    fail: true,
+    at: [['12:50', {}, { plan: { must: ['Vi når inte Trafikverket'] } }]],
+    good: 'Säg att tåget inte kan följas just nu, men visa tidtabellen.',
+  },
+  {
+    id: 'buss-omledd',
+    title: 'Bussen är omledd och 6 min sen, med störningstext från Trafiklab',
+    noMyTrain: true,
+    planned: busTrip,
+    respond: trips({
+      bus: [
+        stop('Herrängens gård', '740001', { departure: { scheduled: '08:12', estimated: '08:18', delay: 6 } }, { deviation: ['Omledning via Fruängsgården'] }),
+        stop('Fruängen', '740002', { arrival: { scheduled: '08:22', estimated: '08:28', delay: 6 } }, { deviation: ['Omledning via Fruängsgården'] }),
+      ],
+      metro: metroOnTime,
+    }),
+    at: [['08:05', {}, { plan: { must: ['6 min sent', 'Omledning'] } }]],
+    good: 'Bussen går 6 min sent och varför: omledning.',
+  },
+  {
+    id: 'buss-trip-nere',
+    title: 'Trafiklab svarar inte på bussens tur',
+    noMyTrain: true,
+    planned: busTrip,
+    respond: (url) => (url.includes('action=findtrip') || url.includes('action=trip') ? null : undefined),
+    at: [['08:05', {}, { plan: { must: ['Herrängens gård 08:12'], not: ['Inställd', 'sent'] } }]],
+    good: 'Resan som planerat, inget påhittat inställt eller försenat.',
+  },
+  {
+    id: 'flyg-omdirigerat',
+    title: 'Flyget till Luleå leds om (Omdirigerad) och landar inte i Luleå',
+    noMyTrain: true,
+    planned: flightToLulea,
+    respond: boards({ done: true }, { statusText: 'Omdirigerad', status: 'on-time', expectedAt: `${DATE}T10:05` }),
+    at: [['10:30', {}, { plan: { must: ['Omdirigerat'], not: ['\nLandat', 'Landar 10:05'] } }]],
+    good: 'Flyget leds om till en annan flygplats: kolla med flygbolaget. Inte "Landar 10:05".',
+  },
+  {
+    id: 'flyg-landar-tidigt',
+    title: 'Flyget landar 12 min tidigt',
+    noMyTrain: true,
+    planned: flightToLulea,
+    respond: boards({ done: true }, { expectedAt: `${DATE}T09:53`, newTime: '' }),
+    at: [['09:30', {}, { plan: { must: ['Landar 09:53'] } }]],
+    good: 'Landar 09:53, tidigare än tidtabellen.',
+  },
+  {
+    id: 'flyg-gate-stangd',
+    title: 'Gate stängd medan du fortfarande är på väg',
+    noMyTrain: true,
+    planned: flightTrip,
+    respond: board({ gate: 'F35', gateText: 'Gate stängd' }),
+    at: [['08:30', {}, { plan: { must: ['Gate F35 är stängd', 'Kontakta SAS'] } }]],
+    good: 'Gate stängd. Kontakta flygbolaget.',
+  }
+);

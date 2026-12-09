@@ -38,7 +38,7 @@ function storeLuggage(on: boolean) {
 
 type Props = { planned: PlannedTrip; now: number; onRemove: () => void; onUpdate?: (p: PlannedTrip) => void };
 
-type Live = { rtTime?: string; track?: string; cancelled?: boolean; arrRt?: string; departed?: boolean; arrived?: boolean; unknown?: boolean; reason?: string; where?: string; endsAt?: string; busFrom?: string; busAtStart?: string; noBoarding?: boolean; noAlighting?: boolean; prelim?: boolean; arrSched?: string; arrDate?: string; landCancelled?: boolean };
+type Live = { rtTime?: string; track?: string; cancelled?: boolean; arrRt?: string; departed?: boolean; arrived?: boolean; unknown?: boolean; reason?: string; where?: string; endsAt?: string; busFrom?: string; busAtStart?: string; noBoarding?: boolean; noAlighting?: boolean; prelim?: boolean; arrSched?: string; arrDate?: string; landCancelled?: boolean; diverted?: boolean; gateText?: string };
 
 /**
  * Följer den bokade biljetten: ny tid, spår eller gate, inställd. Tåg från Trafikverket varje
@@ -92,7 +92,8 @@ function useAnchorLive(anchor: Anchor | undefined, now: number): { live: Live | 
           if (active) setLastOk(Date.now());
           if (f && active) {
             const parts = [f.terminal ? `terminal ${f.terminal}` : '', f.gate ? `gate ${f.gate}` : ''].filter(Boolean);
-            const dep = { rtTime: f.newTime || (f.expectedAt ? f.expectedAt.slice(11, 16) : ''), track: parts.join(', '), cancelled: f.status === 'cancelled' };
+            // gateText: "Boarding", "Sista anrop", "Gate stängd" (Swedavia GateActionSwedish).
+            const dep = { rtTime: f.newTime || (f.expectedAt ? f.expectedAt.slice(11, 16) : ''), track: parts.join(', '), cancelled: f.status === 'cancelled', gateText: f.gateText || '' };
             setLive((prev) => ({ ...prev, ...dep }));
           }
           // Efter avgång: ankomsttavlan dit, så att kortet kan säga när flyget landar.
@@ -317,7 +318,15 @@ export default function PlannedTripCard({ planned, now, onRemove, onUpdate }: Pr
   } else if (step.kind === 'riding' && step.ride.anchor && step.ride.mode === 'flight') {
     // Med ankomsttavlan dit: när flyget landar (för den som hämtar). Annars bara trevlig resa.
     const land = step.ride.to.time ? step.ride.to.rtTime || step.ride.to.time : '';
-    if (land && step.ride.live) {
+    if (step.ride.live?.diverted || step.ride.live?.landCancelled) {
+      // Omdirigerat (testskotten 9 dec 2026): kortet sade "Inte landat än" i all evighet.
+      const airline = anchor?.operator || t('flygbolaget', 'the airline');
+      big = step.ride.live.diverted ? t('Omdirigerat', 'Diverted') : t('Inställt', 'Cancelled');
+      sub = step.ride.live.diverted
+        ? t(`Flyget landar inte i ${place(step.ride.to.name)} som planerat. Kolla med ${airline} var det landar.`, `The flight will not land at ${place(step.ride.to.name)} as planned. Check with ${airline} where it lands.`)
+        : t(`Ankomsten till ${place(step.ride.to.name)} är inställd. Kolla med ${airline}.`, `The arrival at ${place(step.ride.to.name)} is cancelled. Check with ${airline}.`);
+      hurry = true;
+    } else if (land && step.ride.live) {
       big = t(`Landar ${land}`, `Lands ${land}`);
       const flLate = lateMinutes(step.ride.to.time, step.ride.to.rtTime);
       const left = step.offIn > 0 ? t(`om ${step.offIn} min`, `in ${step.offIn} min`) : t('snart', 'soon');
@@ -480,9 +489,13 @@ export default function PlannedTripCard({ planned, now, onRemove, onUpdate }: Pr
       hurry = true;
     } else if (step.kind !== 'riding') {
       const depLate = lateMinutes(cur.from.time, cur.from.rtTime);
+      // Trafikbolagets störningstext på turen ("Omledning via …"), testskotten 9 dec 2026.
+      const curWhy = cur.live.reason ? ` ${capital(cur.live.reason)}.` : '';
       if (depLate >= 2) {
-        const note = t(`${line(cur)} går ${depLate} min sent, ${cur.from.rtTime}.`, `${line(cur)} is ${depLate} min late, ${cur.from.rtTime}.`);
+        const note = t(`${line(cur)} går ${depLate} min sent, ${cur.from.rtTime}.${curWhy}`, `${line(cur)} is ${depLate} min late, ${cur.from.rtTime}.${curWhy}`);
         sub = sub ? `${sub} ${note}` : note;
+      } else if (curWhy) {
+        sub = sub ? `${sub}${curWhy}` : curWhy.trim();
       }
     }
     // Nästa del hinns inte med förseningen.
@@ -526,6 +539,18 @@ export default function PlannedTripCard({ planned, now, onRemove, onUpdate }: Pr
       hurry = true;
     }
   }
+  // Boarding, sista anrop eller gate stängd medan du är på väg (testskotten 9 dec 2026).
+  const gateText = anchorRide?.live?.gateText || live?.gateText || '';
+  if (anchor?.kind === 'flight' && gateText && !anchorCancelled && step.kind !== 'done' && !(step.kind === 'riding' && step.ride === anchorRide)) {
+    const gate = /gate\s+(\S+)/i.exec(anchorRide?.from.track || '')?.[1] || '';
+    const closed = /stängd|closed/i.test(gateText);
+    const note = closed
+      ? t(`Gate${gate ? ` ${gate}` : ''} är stängd. Kontakta ${anchor.operator || 'flygbolaget'} direkt.`, `Gate${gate ? ` ${gate}` : ''} is closed. Contact ${anchor.operator || 'the airline'} now.`)
+      : t(`${capital(gateText)}${gate ? ` vid gate ${gate}` : ''}.`, `${capital(gateText)}${gate ? ` at gate ${gate}` : ''}.`);
+    sub = sub ? `${note} ${sub}` : note;
+    if (closed) big = t('Gate stängd', 'Gate closed');
+    if (closed || /boarding|sista anrop|final call/i.test(gateText)) hurry = true;
+  }
   // Flygtavlan svarar inte: säg det före avgång, så att ingen litar på en gammal tid eller gate.
   if (anchor?.kind === 'flight' && stale && !anchorCancelled && step.kind !== 'done' && !(step.kind === 'riding' && step.ride === anchorRide)) {
     const note = t('Vi når inte flygplatsen just nu, så tiden är biljettens. Kolla skärmarna på plats.', "We can't reach the airport right now, so this is the ticket time. Check the screens there.");
@@ -537,7 +562,8 @@ export default function PlannedTripCard({ planned, now, onRemove, onUpdate }: Pr
     if (step.kind === 'done') {
       big = t('Bör vara framme', 'Should be there');
       sub = t('Vi når inte Trafikverket just nu och vet inte om tåget har kommit.', "We can't reach Trafikverket right now and don't know if the train has arrived.");
-    } else if (step.kind === 'riding' && step.ride === anchorRide) {
+    } else {
+      // Även före avgång (testskotten 9 dec 2026): spår och tid kan ha ändrats utan att vi vet det.
       sub = sub ? `${sub} ${note}` : note;
     }
   }
@@ -558,6 +584,8 @@ export default function PlannedTripCard({ planned, now, onRemove, onUpdate }: Pr
         <span style={label}>
           {anchorCancelled && anchor
             ? `${anchor.label} · ${anchor.dep}`
+            : anchor?.kind === 'flight' && anchorRide?.live?.diverted && !anchorRide.live.arrived
+            ? t('Omdirigerat', 'Diverted')
             : anchor?.kind === 'flight' && anchorRide?.live && anchorRide.to.time && (step.kind === 'riding' || step.kind === 'done')
             ? `${anchorRide.live.arrived ? t('Landade', 'Landed') : t('Landar', 'Lands')} ${anchorRide.to.rtTime || anchorRide.to.time}`
             : anchor?.kind === 'flight'
