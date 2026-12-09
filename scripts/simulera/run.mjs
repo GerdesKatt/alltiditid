@@ -92,16 +92,19 @@ function announcements(state) {
       ...(s.track ? { TrackAtLocation: s.track } : {}),
       ...(s.canceled ? { Canceled: true } : {}),
       ...(s.dev ? { Deviation: s.dev.map((d) => ({ Description: d })) } : {}),
+      // TypeOfTraffic ("Buss" = ersättningsbuss) och OtherInformation ("Påstigning ej tillåten").
+      ...(s.traffic ? { TypeOfTraffic: [{ Description: s.traffic }] } : {}),
+      ...(s.other ? { OtherInformation: s.other.map((d) => ({ Description: d })) } : {}),
     };
-    if (arr) anns.push({ ...base, ActivityType: 'Ankomst', AdvertisedTimeAtLocation: iso(arr), ...(s.arrEst ? { EstimatedTimeAtLocation: iso(s.arrEst) } : {}), ...(s.arrAct ? { TimeAtLocation: iso(s.arrAct) } : {}) });
-    if (dep) anns.push({ ...base, ActivityType: 'Avgang', AdvertisedTimeAtLocation: iso(dep), ...(s.depEst ? { EstimatedTimeAtLocation: iso(s.depEst) } : {}), ...(s.depAct ? { TimeAtLocation: iso(s.depAct) } : {}) });
+    if (arr) anns.push({ ...base, ActivityType: 'Ankomst', AdvertisedTimeAtLocation: iso(arr), ...(s.arrEst ? { EstimatedTimeAtLocation: iso(s.arrEst) } : {}), ...(s.arrPlan ? { PlannedEstimatedTimeAtLocation: iso(s.arrPlan), PlannedEstimatedTimeAtLocationIsValid: true } : {}), ...(s.arrAct ? { TimeAtLocation: iso(s.arrAct) } : {}) });
+    if (dep) anns.push({ ...base, ActivityType: 'Avgang', AdvertisedTimeAtLocation: iso(dep), ...(s.depEst ? { EstimatedTimeAtLocation: iso(s.depEst) } : {}), ...(s.depPlan ? { PlannedEstimatedTimeAtLocation: iso(s.depPlan), PlannedEstimatedTimeAtLocationIsValid: true } : {}), ...(s.depAct ? { TimeAtLocation: iso(s.depAct) } : {}) });
   }
   return anns;
 }
 
 function plannedFor(sc) {
   const toRow = ROUTE.find((r) => r[0] === sc.to);
-  const anchor = { kind: 'train', number: '535', label: 'Tåg 535', date: DATE, dep: '13:25', from: 'Stockholm C', track: '12a', to: sc.to, arr: toRow[1], arrDate: DATE, margin: 0, onboard: true };
+  const anchor = { kind: 'train', number: '535', label: 'Tåg 535', date: DATE, dep: '13:25', from: 'Stockholm C', track: '12a', to: sc.to, arr: toRow[1], arrDate: DATE, margin: 0, onboard: !sc.before };
   const P = (name, time) => ({ name, time, rtTime: '', track: '', date: DATE });
   const onward = sc.onward
     ? { dep: sc.onward.dep, arr: sc.onward.arr, depDate: DATE, arrDate: DATE, minutes: 18, changes: 0, legs: [{ kind: 'ride', mode: 'bus', line: sc.onward.line, direction: sc.onward.direction, from: P(sc.onward.from, sc.onward.dep), to: P(sc.onward.to, sc.onward.arr), minutes: 18, cancelled: false }] }
