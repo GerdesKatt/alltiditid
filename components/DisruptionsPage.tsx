@@ -96,6 +96,8 @@ export default function DisruptionsPage() {
         if (!res.ok) throw new Error(String(res.status));
         const json = (await res.json()) as Data;
         if (!alive) return;
+        // Ett svar utan lista ska inte ge en vit sida.
+        if (!json || !Array.isArray(json.items)) throw new Error('form');
         setData(json);
         setFailed(false);
         setNow(Date.now());
@@ -160,8 +162,8 @@ export default function DisruptionsPage() {
             {t(g.label, g.labelEn)} · {list.length}
           </h2>
           <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-            {list.map((d) => (
-              <li key={d.id} style={{ padding: '12px 0', borderBottom: `1px solid ${colors.border}` }}>
+            {list.map((d, i) => (
+              <li key={`${d.id}-${i}`} style={{ padding: '12px 0', borderBottom: `1px solid ${colors.border}` }}>
                 {d.lines.length && d.lines[0] !== 'Tåg' && d.lines[0] !== 'Väder' ? (
                   <p style={{ margin: '0 0 2px', fontSize: 'var(--fs-2)', fontWeight: 700, color: d.phase === 'now' ? colors.delayedText : colors.textSoft }}>
                     {formatLines(d.lines.slice(0, 12), lang)}
@@ -245,7 +247,11 @@ export default function DisruptionsPage() {
             )}
           </p>
         ) : null}
-        <div aria-live="polite">{body}</div>
+        {/* Bara antalet läses upp, inte hela listan vid varje tangenttryck (buggpanelen). */}
+        <p className="sr-only" role="status">
+          {data ? t(`${filtered.length} störningar`, `${filtered.length} disruptions`) : ''}
+        </p>
+        <div>{body}</div>
         <p style={{ margin: '28px 0 0', fontSize: 'var(--fs-2)', color: colors.textDim, lineHeight: 1.5 }}>
           {t(
             'Lokaltrafiken i Halland, Sörmland, Jämtland, Västerbotten och Norrbotten saknas här; deras störningar syns på hållplatsens avgångar. Kontrollera alltid trafikbolagets information på plats.',

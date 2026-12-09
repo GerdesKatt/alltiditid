@@ -8,7 +8,7 @@ import { lineLabel, useLang } from '../lib/i18n';
 import { dayLabel, isNear, type PlanLeg, type PlannedTrip, type PlanTrip } from '../lib/plannedTrip';
 import { nextStep } from '../lib/tripStep.mjs';
 import { LegRow, LineBadge, rideLabel, trackText } from './JourneyPlan';
-import { at, lateMinutes, withAnchorLive, type Anchor } from '../lib/ticket.mjs';
+import { at, atLive, lateMinutes, withAnchorLive, type Anchor } from '../lib/ticket.mjs';
 import type { Flight } from '../lib/types';
 import { spotName } from '../lib/stopText';
 import { journeyLine } from '../lib/journeyLine.mjs';
@@ -260,14 +260,14 @@ export default function PlannedTripCard({ planned, now, onRemove, onUpdate }: Pr
   if (step.kind === 'done' && anchor?.kind === 'train' && !anchor.manual) {
     const live = trip.legs.find((l) => l.kind === 'ride' && l.anchor) as Ride | undefined;
     const date = trip.arrDate || trip.depDate;
-    const arrived = Math.max(at(date, trip.arr), live?.to.rtTime ? at(date, live.to.rtTime) : 0);
+    const arrived = Math.max(at(date, trip.arr), live?.to.rtTime ? atLive(date, trip.arr, live.to.rtTime) : 0);
     if (now > arrived + 60 * 60_000) return null;
   }
   // Flyg: en timme efter landning går kortet undan. Utan ankomsttavla som förut, en timme efter avgång.
   if (anchor?.kind === 'flight' && (step.kind === 'done' || step.kind === 'riding')) {
     const fl = trip.legs.find((l) => l.kind === 'ride' && l.anchor) as Ride | undefined;
     const date = fl?.to.date || trip.depDate;
-    const landed = fl?.live?.arrived && fl.to.time ? at(date, fl.to.rtTime || fl.to.time) : 0;
+    const landed = fl?.live?.arrived && fl.to.time ? atLive(date, fl.to.time, fl.to.rtTime) : 0;
     if (landed && now > landed + 60 * 60_000) return null;
     if (!fl?.live && now > at(anchor.date, fl?.from.rtTime || anchor.dep) + 60 * 60_000) return null;
   }
@@ -504,7 +504,7 @@ export default function PlannedTripCard({ planned, now, onRemove, onUpdate }: Pr
     if (nxt && !cur.cancelled && cur.to.rtTime) {
       const date = cur.to.date || trip.depDate;
       const walk = after.find((l) => l.kind === 'walk')?.minutes || 0;
-      if (at(date, cur.to.rtTime) + walk * 60_000 > at(nxt.from.date || date, time(nxt.from))) {
+      if (atLive(date, cur.to.time, cur.to.rtTime) + walk * 60_000 > atLive(nxt.from.date || date, nxt.from.time, nxt.from.rtTime)) {
         const miss = t(`Du hinner inte ${line(nxt)} ${time(nxt.from)} med förseningen. Ta nästa från ${place(nxt.from.name)}.`, `You won't make ${line(nxt)} at ${time(nxt.from)} with the delay. Take the next one from ${place(nxt.from.name)}.`);
         sub = sub ? `${sub} ${miss}` : miss;
         hurry = true;
@@ -529,7 +529,7 @@ export default function PlannedTripCard({ planned, now, onRemove, onUpdate }: Pr
   if (anchorRide && nextRide && !anchorCancelled && (anchorRide.to.rtTime || anchorRide.live?.unknown) && step.kind !== 'done' && !(step.kind === 'change' && step.ride === nextRide)) {
     const date = anchorRide.to.date || trip.depDate;
     const walk = afterAnchor.find((l) => l.kind === 'walk')?.minutes || 0;
-    const ready = anchorRide.to.rtTime ? at(date, anchorRide.to.rtTime) + walk * 60_000 : Infinity;
+    const ready = anchorRide.to.rtTime ? atLive(date, anchorRide.to.time, anchorRide.to.rtTime) + walk * 60_000 : Infinity;
     const leaves = at(nextRide.from.date || date, time(nextRide.from));
     if (ready > leaves) {
       const miss = anchorRide.live?.unknown

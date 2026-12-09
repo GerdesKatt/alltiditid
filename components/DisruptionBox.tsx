@@ -9,6 +9,8 @@ type Props = {
   disruptions: Disruption[];
   /** Som en kort länk i tavlans överrad ("⚠ 1 störning"); texterna öppnas på en egen rad under. */
   inline?: boolean;
+  /** Hållplatsen, så att länken till Störningar öppnas filtrerad på den. */
+  place?: string;
 };
 
 /** "Gröna linjen 17", "Gröna linjen 19", "Buss 4" → "Gröna linjen 17, 19 · Buss 4". */
@@ -57,7 +59,7 @@ function loadDismissed(): string[] {
   }
 }
 
-export default function DisruptionBox({ disruptions, inline = false }: Props) {
+export default function DisruptionBox({ disruptions, inline = false, place = '' }: Props) {
   const { lang, t } = useLang();
   const [open, setOpen] = useState(false);
   const [dismissed, setDismissed] = useState<string[]>([]);
@@ -112,8 +114,8 @@ export default function DisruptionBox({ disruptions, inline = false }: Props) {
 
   const list = open ? (
     <ul style={{ listStyle: 'none', margin: 0, padding: inline ? '0 0 4px 12px' : '0 12px 4px', ...(inline ? { flexBasis: '100%', order: 10, borderLeft: `3px solid ${colors.delayedBorder}`, marginBottom: '6px' } : {}) }}>
-      {active.map((d) => (
-        <li key={d.text} style={{ padding: '8px 0 0', borderTop: `1px solid ${colors.delayedBorder}` }}>
+      {active.map((d, i) => (
+        <li key={`${i}-${d.text}`} style={{ padding: '8px 0 0', borderTop: `1px solid ${colors.delayedBorder}` }}>
           <strong style={{ display: 'block', fontSize: 'var(--fs-2)', color: colors.delayedText }}>
             {formatLines(d.lines, lang)}
           </strong>
@@ -131,7 +133,7 @@ export default function DisruptionBox({ disruptions, inline = false }: Props) {
       ))}
       {/* Tavlan visar högst fyra; resten, och det planerade, finns på sidan Störningar. */}
       <li style={{ padding: '4px 0 0', borderTop: `1px solid ${colors.delayedBorder}` }}>
-        <a href="/storningar" style={{ ...linkButton, display: 'inline-flex', alignItems: 'center', padding: 0, color: colors.text }}>
+        <a href={place ? `/storningar?q=${encodeURIComponent(place)}` : '/storningar'} style={{ ...linkButton, display: 'inline-flex', alignItems: 'center', padding: 0, color: colors.text }}>
           {t('Alla störningar och det som är planerat', 'All disruptions and planned work')}
         </a>
       </li>

@@ -632,10 +632,17 @@ async function handleTrain(url, keys, context) {
   const asked = String(url.searchParams.get('date') || '');
   // Också i går: ett bokat tåg som går över midnatt (eller står still till efter midnatt) ska
   // följas med sitt eget datum. Annars kunde dagens tåg med samma nummer svara i stället.
-  const yesterday = swedishDateTime(new Date(Date.now() - 24 * 3600 * 1000).toISOString()).slice(0, 10);
+  // Kalenderdagen före (inte nu − 24 h, som blir två dagar bakåt natten efter sommartid).
+  const yesterday = new Date(Date.parse(`${today}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
   const askedOk = /^\d{4}-\d{2}-\d{2}$/.test(asked) && asked >= yesterday && Date.parse(`${asked}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`) <= 31 * 86_400_000;
+  // På natten (före 06) prövas gårdagens tåg först: ett nattåg eller ett sent tåg som rullar
+  // efter midnatt är det man sitter på, inte kvällens tåg med samma nummer (buggpanelen).
+  const night = swedishDateTime(nowIso).slice(11, 13) < '06';
   const dates = askedOk ? [asked] : [today];
-  if (!askedOk) dates.push(yesterday);
+  if (!askedOk || asked === today) {
+    if (night) dates.unshift(yesterday);
+    else if (!askedOk) dates.push(yesterday);
+  }
   for (const date of dates) {
     const filter = `<AND>
         <EQ name="AdvertisedTrainIdent" value="${number}" />
@@ -658,8 +665,10 @@ async function handleTrain(url, keys, context) {
         st.lon = w.lon;
       }
     }
-    // Gårdagens tåg bara om det fortfarande är på väg.
+    // Gårdagens tåg bara om det fortfarande är på väg: har gått från start men inte kommit fram.
     if (date !== today && journey.stops.every((st) => st.passed)) continue;
+    // Nattens första försök: gårdagens tåg som aldrig gick ska inte skymma dagens.
+    if (night && date === yesterday && date !== asked && !journey.stops.some((st) => st.passed)) continue;
     return jsonResponse(
       { number, date, ...journey, updatedAt: nowIso },
       200,
@@ -1086,8 +1095,9 @@ function applyTrafikverket(departure, tvUpdates, trainNumberCandidates) {
     result.newTime = '';
     result.delayMinutes = 0;
     result.estimatedTime = result.scheduledTime;
-  } else if (match.hasRealtime) {
-    // Trafikverket är källan för tåg, så deras prognos vinner.
+  } else if (match.hasRealtime && departure.status !== 'cancelled') {
+    // Trafikverket är källan för tåg, så deras prognos vinner. En inställning från Trafiklab
+    // skrivs inte över av en försening (buggpanelen).
     result.hasRealtime = true;
     result._offsetMin = match.offsetMinutes || 0;
     if (match.delayMinutes > 0) {
@@ -1560,7 +1570,11 @@ async function fetchVasttrafikUpdates(keys, stopId, names, coords, direction, co
         .filter(Boolean)
     );
     for (const des of designations) {
-      updates.set(`${des}|${plannedLocal}`, update);
+      const key = `${des}|${plannedLocal}`;
+      // Samma linje åt två håll samma minut: oklart vilken som är vilken, så ingen av dem
+      // får Västtrafiks prognos eller inställning (buggpanelen).
+      const prev = updates.get(key);
+      updates.set(key, prev && prev !== update ? false : update);
     }
   }
   return updates;
@@ -2792,6 +2806,8 @@ async function fetchOneBoard(keys, stopId, direction, at, context) {
                 timetable: true,
               };
             }
+            // Tidtabellen svarade och är också tom: inget går de närmaste sex timmarna.
+            return { ...board, stopId, source: 'trafiklab-realtime', timetable: true, timetableEmpty: true };
           } catch {
             // Tidtabellen gick inte att hämta: visa den tomma realtidstavlan.
           }
@@ -2926,7 +2942,16 @@ async function fetchSlUpdates(site) {
     const scheduled = String(dep?.scheduled || '').slice(0, 16);
     if (!designation || !scheduled) continue;
     const display = String(dep.display || '').trim();
-    updates.set(`${designation}|${scheduled}`, {
+    const key = `${designation}|${scheduled}`;
+    // T19 mot Hässelby och mot Hagsätra samma minut: oklart vilken, så ingen får SL:s läge.
+    const towards = String(dep.destination || '').trim().toLowerCase();
+    if (updates.has(key)) {
+      const prev = updates.get(key);
+      if (prev && prev._towards !== towards) updates.set(key, false);
+      continue;
+    }
+    updates.set(key, {
+      _towards: towards,
       // SL visar nedräkning ("Nu", "4 min") när de har en prognos och klockslag annars.
       hasRealtime: display !== '' && !/^\d{1,2}:\d{2}$/.test(display),
       expected: String(dep.expected || '').slice(0, 16),
@@ -3367,7 +3392,10 @@ async function handleBoard(url, keys, context) {
 
   // Tåg som Trafiklab saknar (stående tåg, tåg mer än en timme fram), från Trafikverket.
   if (keys.trafikverket && (mode === 'all' || mode === 'train')) {
-    const known = all.flatMap((d) => (d._trainCandidates || []).map((n) => String(n || '').trim()));
+    // Bara tågrader: buss 537 ska inte gömma tåg 537 (buggpanelen).
+    const known = all
+      .filter((d) => d.transportMode === 'train' || d.transportMode === 'commuter')
+      .flatMap((d) => (d._trainCandidates || []).map((n) => String(n || '').trim()));
     const tvStations = Array.from(new Set(all.map((d) => d._tvStation).filter(Boolean)));
     if (tvStations.length === 0) tvStations.push(url.searchParams.get('stopName') || '');
     const extra = (
@@ -3488,6 +3516,8 @@ async function handleBoard(url, keys, context) {
       ...(coords ? { stop: { lat: Math.round(coords.lat * 1e5) / 1e5, lon: Math.round(coords.lon * 1e5) / 1e5 } } : {}),
       ...(grouped.disruptions.length ? { disruptions: grouped.disruptions } : {}),
       source: boards[0].source,
+      // Både realtid och tidtabell är tomma: tavlan är tom på riktigt, inte ett fel hos oss.
+      ...(grouped.departures.length === 0 && boards.every((b) => b.timetableEmpty) ? { timetableEmpty: true } : {}),
       updatedAt: new Date().toISOString(),
       ...(results.length !== boards.length
         ? { partial: results.filter((r) => r.error).map((r) => r.stopId) }

@@ -192,6 +192,8 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
   const [retryTick, setRetryTick] = useState(0);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [source, setSource] = useState<BoardSource>('');
+  // Servern har sett att också tidtabellen är tom: sista avgången har gått (landsbygden dagtid).
+  const [timetableEmpty, setTimetableEmpty] = useState(false);
   const [disruptions, setDisruptions] = useState<Disruption[]>([]);
   /** Hållplatsens läge enligt tavlans svar (saknas när tavlan är tom). */
   const [stopCoords, setStopCoords] = useState<{ lat: number; lon: number } | null>(null);
@@ -625,6 +627,7 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
             setUpdatedAt(data.savedAt > 0 ? new Date(data.savedAt) : serverSaved > 0 ? new Date(serverSaved) : new Date());
             setNow(Date.now());
             setSource(data.source === 'resrobot' ? 'resrobot' : 'trafiklab-realtime');
+            setTimetableEmpty(Boolean(data.timetableEmpty));
             setDisruptions(Array.isArray(data.disruptions) ? data.disruptions : []);
             if (data.stop && Number.isFinite(data.stop.lat) && Number.isFinite(data.stop.lon)) {
               setStopCoords({ lat: data.stop.lat, lon: data.stop.lon });
@@ -1824,6 +1827,7 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
         }}
         now={now}
         source={source}
+        timetableEmpty={timetableEmpty}
         selectedTripId={onBoardTrip ? onBoardTrip.id : null}
         onSelectOnBoard={handleSelectOnBoard}
         myTrip={direction === 'departures' ? myTrip : null}

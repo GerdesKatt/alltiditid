@@ -45,6 +45,7 @@ export function flightMargin(
 ): FlightMargin | null;
 export const AIRPORT_PLACES: Record<string, { name: string; lat: number; lon: number }>;
 export function at(date: string, time: string): number;
+export function atLive(date: string, time: string, rtTime: string): number;
 export function clockOf(ms: number): { date: string; time: string };
 export function deadline(anchor: Anchor): number;
 export const EARLIER_MAX_MIN: number;
