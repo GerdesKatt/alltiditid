@@ -121,3 +121,45 @@ test('SMHI, sortering och filter', () => {
   assert.ok(matchesQuery(item, ''));
   assert.equal(whenText({ ...item }, NOW), 'Tills vidare');
 });
+
+import { bboxOf, isNear, placeFromStops, smartMatch, withNearStops } from '../lib/disruptionsPage.mjs';
+
+const STOPS = [
+  { name: 'Lund C', place: 'Lund', lat: 55.7056, lon: 13.1866, daily: 900 },
+  { name: 'Malmö C', place: 'Malmö', lat: 55.6091, lon: 13.0007, daily: 1500 },
+  { name: 'Hyllie', place: 'Malmö', lat: 55.5636, lon: 12.9759, daily: 400 },
+  { name: 'Kiruna', place: 'Kiruna', lat: 67.8558, lon: 20.2253, daily: 20 },
+];
+
+test('smart filter: orten tar med störningar i närheten', () => {
+  const lund = placeFromStops('lund', STOPS);
+  assert.equal(lund.name, 'Lund');
+  assert.ok(lund.nearStops.has('malmo c'));
+  assert.ok(!lund.nearStops.has('kiruna'));
+  // Järnvägen: Malmö C ligger 15 km från Lund.
+  const rail = { id: 'r', from: 'Trafikverket', title: 'Signalfel', text: '', lines: ['Tåg'], stops: ['Malmö C'], pts: [[55.609, 13.001]], phase: 'now', severity: 2 };
+  assert.ok(smartMatch(rail, 'Lund', lund));
+  assert.ok(!smartMatch(rail, 'Kiruna', placeFromStops('Kiruna', STOPS)));
+  // En hållplats utan läge i störningen, men känd i hållplatslistan.
+  const bus = { id: 'b', from: 'Skånetrafiken', title: 'Omledning', text: '', lines: ['Buss 5'], stops: ['Hyllie'], phase: 'now', severity: 2 };
+  assert.ok(isNear(bus, lund));
+  // SMHI: punkten inne i varningens ytterkanter.
+  const bbox = bboxOf({ type: 'Polygon', coordinates: [[[12.5, 55.3], [14.5, 55.3], [14.5, 56.5], [12.5, 56.5], [12.5, 55.3]]] });
+  assert.deepEqual(bbox, [55.3, 12.5, 56.5, 14.5]);
+  assert.ok(isNear({ ...bus, stops: [], bbox }, lund));
+  assert.equal(placeFromStops('17', STOPS), null);
+  assert.equal(withNearStops({ lat: 67.85, lon: 20.22 }, 'x', STOPS).nearStops.size, 1);
+});
+
+test('smart filter: linjer och trafikslag', () => {
+  const green = { id: 'g', from: 'SL', title: 'Signalfel', text: '', lines: ['Gröna linjen 17', 'Gröna linjen 18'], stops: [], phase: 'now', severity: 2 };
+  const bus40 = { id: 'b', from: 'SL', title: 'Omledning', text: '', lines: ['Buss 40'], stops: [], phase: 'now', severity: 2 };
+  assert.ok(smartMatch(green, '17'));
+  assert.ok(smartMatch(green, 'linje 17'));
+  assert.ok(smartMatch(green, 'tunnelbanan'));
+  assert.ok(smartMatch(green, 't-bana'));
+  assert.ok(!smartMatch(bus40, '4'));
+  assert.ok(smartMatch(bus40, 'buss 40'));
+  assert.ok(smartMatch(bus40, 'bussar'));
+  assert.ok(!smartMatch(bus40, 'tunnelbana'));
+});

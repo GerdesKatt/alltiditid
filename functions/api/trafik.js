@@ -5175,8 +5175,9 @@ async function handleDisruptions(env, context) {
     safe(fetchWeatherWarnings(context, st.smhi)),
   ]);
   const name = stationNamer(stations || []);
+  const bySig = new Map((stations || []).map((s) => [s.signature, s]));
   const items = sortItems([
-    ...railItems(rail || [], name, now),
+    ...railItems(rail || [], name, now, (sig) => bySig.get(sig) || null),
     // Cachade listor kan innehålla det som hunnit ta slut: phaseOf körs om med aktuell tid.
     ...(sl || []).filter((d) => !(d.end < now)).map((d) => ({ ...d, phase: d.start > now + 30 * 60_000 ? 'planned' : 'now' })),
     ...(vt || []).filter((d) => !(d.end < now)).map((d) => ({ ...d, phase: d.start > now + 30 * 60_000 ? 'planned' : 'now' })),

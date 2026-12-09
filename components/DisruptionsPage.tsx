@@ -7,7 +7,8 @@ import { formatLines } from './DisruptionBox';
 import { colors, labelStyle, textInput } from './styles';
 import { useLang } from '../lib/i18n';
 import { inSenderName } from '../lib/disruptionText.mjs';
-import { matchesQuery, whenText, type PageDisruption } from '../lib/disruptionsPage.mjs';
+import { NEAR_KM, matchesQuery, placeFromStops, smartMatch, withNearStops, whenText, type NearPlace, type PageDisruption } from '../lib/disruptionsPage.mjs';
+import { loadStopIndex } from '../lib/stopIndex';
 import { stockholmClock } from '../lib/sweTime.mjs';
 
 type Source = { name: string; ok: boolean; missing?: boolean };
@@ -44,6 +45,39 @@ export default function DisruptionsPage() {
   const [phase, setPhase] = useState<'now' | 'planned'>('now');
   const [query, setQuery] = useState('');
   const [now, setNow] = useState(() => Date.now());
+  // Orten i sökfältet, så att störningar i närheten också kommer med (Nils 9 dec 2026).
+  const [place, setPlace] = useState<NearPlace | null>(null);
+
+  useEffect(() => {
+    const q = query.trim();
+    setPlace(null);
+    if (q.length < 2 || /^\d+[a-z]?$/i.test(q)) return;
+    let alive = true;
+    const timer = window.setTimeout(async () => {
+      const index = await loadStopIndex();
+      const stops = index ? index.list : [];
+      const fromList = placeFromStops(q, stops);
+      if (fromList) {
+        if (alive) setPlace(fromList);
+        return;
+      }
+      // Inte en känd hållplats: fråga platssöket (samma som Vart ska du?), en gång när man slutat skriva.
+      if (q.length < 3) return;
+      try {
+        const res = await fetch(`/api/trafik?action=places&q=${encodeURIComponent(q)}`);
+        if (!res.ok) return;
+        const json = await res.json();
+        const hit = Array.isArray(json.places) ? json.places.find((p: { lat?: number; lon?: number }) => Number.isFinite(p.lat) && Number.isFinite(p.lon)) : null;
+        if (hit && alive) setPlace(withNearStops({ lat: hit.lat, lon: hit.lon }, String(hit.name || q).split(',')[0], stops));
+      } catch {
+        // Bara textfiltret.
+      }
+    }, 450);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [query]);
 
   // ?q=Hallsberg från tavlans länk "Alla störningar" fyller i filtret.
   useEffect(() => {
@@ -82,7 +116,9 @@ export default function DisruptionsPage() {
     window.location.href = key === 'trafik' ? '/' : `/?flik=${key}`;
   }
 
-  const filtered = useMemo(() => (data ? data.items.filter((d) => matchesQuery(d, query)) : []), [data, query]);
+  const filtered = useMemo(() => (data ? data.items.filter((d) => smartMatch(d, query, place)) : []), [data, query, place]);
+  // Hur många som kom med för att de ligger nära, inte för att namnet stod i texten.
+  const nearOnly = place && data ? filtered.filter((d) => !matchesQuery(d, query)).length : 0;
   const counts = {
     now: filtered.filter((d) => d.phase === 'now').length,
     planned: filtered.filter((d) => d.phase === 'planned').length,
@@ -181,6 +217,14 @@ export default function DisruptionsPage() {
           autoComplete="off"
           style={textInput(colors.borderStrong)}
         />
+        {place && query.trim() ? (
+          <p style={{ margin: '6px 0 0', fontSize: 'var(--fs-2)', color: colors.textDim }}>
+            {t(
+              `Visar också störningar inom ${NEAR_KM} km från ${place.name}${nearOnly ? ` (${nearOnly} till)` : ''}.`,
+              `Also showing disruptions within ${NEAR_KM} km of ${place.name}${nearOnly ? ` (${nearOnly} more)` : ''}.`
+            )}
+          </p>
+        ) : null}
         <div role="tablist" aria-label={t('När', 'When')} style={{ display: 'flex', marginTop: '8px' }}>
           <button type="button" role="tab" aria-selected={phase === 'now'} onClick={() => setPhase('now')} style={tabButton(phase === 'now')}>
             {t('Nu', 'Now')} {data ? `(${counts.now})` : ''}
