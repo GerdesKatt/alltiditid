@@ -238,6 +238,20 @@ async function cacheGet(key) {
   }
 }
 
+/**
+ * Ett fel hos en källa sparas en kort stund, så att nästa besökare får sparad data direkt
+ * i stället för ett nytt anrop som också felar och tar av dygnets kvot.
+ */
+function failKey(name) {
+  return new Request(`https://cache.alltiditid.se/fel-v1/${encodeURIComponent(name)}`);
+}
+async function failedRecently(name) {
+  return Boolean(await cacheGet(failKey(name)));
+}
+async function markFailed(name, context, seconds = 60) {
+  await cachePut(failKey(name), new Response('1', { headers: { 'Cache-Control': `max-age=${seconds}` } }), context);
+}
+
 async function cachePut(key, response, context) {
   const cache = getCache();
   if (!cache) return;
@@ -342,9 +356,10 @@ async function fetchTrafikverketStations(trafikverketKey, context) {
     }
   }
 
-  const xmlBody = `<REQUEST>
+  // Schema 1.4 (har Deleted); 1.0 bara som reserv om Trafikverket inte godtar frågan.
+  const xmlBody = (version) => `<REQUEST>
   <LOGIN authenticationkey="${trafikverketKey}" />
-  <QUERY objecttype="TrainStation" schemaversion="1.0">
+  <QUERY objecttype="TrainStation" schemaversion="${version}">
     <FILTER>
       <EQ name="Advertised" value="true" />
     </FILTER>
@@ -352,19 +367,27 @@ async function fetchTrafikverketStations(trafikverketKey, context) {
     <INCLUDE>AdvertisedLocationName</INCLUDE>
     <INCLUDE>AdvertisedShortLocationName</INCLUDE>
     <INCLUDE>Geometry.WGS84</INCLUDE>
+    ${version === '1.0' ? '' : '<INCLUDE>Deleted</INCLUDE>'}
   </QUERY>
 </REQUEST>`;
+  if (await failedRecently('tv-stationer')) return [];
 
   try {
-    const res = await upstreamFetch(TRAFIKVERKET_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/xml; charset=utf-8' },
-      body: xmlBody,
-    });
-    if (!res.ok) return [];
+    const post = (version) =>
+      upstreamFetch(TRAFIKVERKET_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/xml; charset=utf-8' },
+        body: xmlBody(version),
+      });
+    let res = await post('1.4');
+    if (res.status === 400) res = await post('1.0');
+    if (!res.ok) {
+      await markFailed('tv-stationer', context);
+      return [];
+    }
     const data = await res.json();
     const stations = (data?.RESPONSE?.RESULT?.[0]?.TrainStation || [])
-      .filter((st) => st && st.LocationSignature)
+      .filter((st) => st && st.LocationSignature && st.Deleted !== true)
       .map((st) => ({
         signature: String(st.LocationSignature).trim(),
         name: String(st.AdvertisedLocationName || ''),
@@ -2821,7 +2844,30 @@ const TIMETABLE_FALLBACK_PER_DAY = 1500;
 const TIMETABLE_CACHE_SECONDS = 120;
 
 /** Hämtar en hållplats tavla: Trafiklab Realtime först, ResRobot som reserv. */
+/**
+ * En hållplats rådata från Trafiklab sparas 30 s, delat mellan alla varianter av tavlan
+ * (trafikslag, stationsnamn, kombinerade id:n, Byten), så att samma hållplats inte hämtas
+ * en gång per variant (backendpanelen B7). Trafiklab cachar själva listan i 60 s.
+ */
+const ONE_BOARD_CACHE_SECONDS = 30;
 async function fetchOneBoard(keys, stopId, direction, at, context) {
+  const key = new Request(`https://cache.alltiditid.se/hallplats-v1/${encodeURIComponent(stopId)}/${direction}/${encodeURIComponent(at || 'nu')}`);
+  const hit = await cacheGet(key);
+  if (hit) {
+    try {
+      return await hit.json();
+    } catch {
+      // Hämta på nytt nedan.
+    }
+  }
+  const board = await fetchOneBoardUncached(keys, stopId, direction, at, context);
+  if (!board.error) {
+    await cachePut(key, new Response(JSON.stringify(board), { headers: { 'Cache-Control': `max-age=${ONE_BOARD_CACHE_SECONDS}` } }), context);
+  }
+  return board;
+}
+
+async function fetchOneBoardUncached(keys, stopId, direction, at, context) {
   let lastError = null;
   if (keys.realtime) {
     try {
@@ -3393,20 +3439,23 @@ async function handleBoard(url, keys, context) {
     list.push(...(d._trainCandidates || []));
     trainsByStation.set(d._tvStation, list);
   }
+  // Trafikverkets tre frågor (tidsuppdateringar, störningar, saknade tåg) hänger inte på
+  // varandra: de körs samtidigt, så att tavlan väntar på den långsammaste, inte summan.
   const tvByStation = new Map();
-  if (keys.trafikverket) {
-    await Promise.all(
-      Array.from(trainsByStation, async ([station, numbers]) => {
-        tvByStation.set(
-          station,
-          await fetchTrafikverketStationUpdates(keys.trafikverket, station, numbers, direction, context)
-        );
-      })
-    );
-  }
+  const updatesDone = keys.trafikverket
+    ? Promise.all(
+        Array.from(trainsByStation, async ([station, numbers]) => {
+          tvByStation.set(
+            station,
+            await fetchTrafikverketStationUpdates(keys.trafikverket, station, numbers, direction, context)
+          );
+        })
+      )
+    : Promise.resolve();
 
   // Störningar på järnvägen vid stationen (signalfel, banarbeten), från Trafikverket. Får aldrig stoppa tavlan.
-  if (keys.trafikverket && trainsByStation.size > 0 && (mode === 'all' || mode === 'train' || mode === 'commuter')) {
+  const messagesDone = (async () => {
+    if (!(keys.trafikverket && trainsByStation.size > 0 && (mode === 'all' || mode === 'train' || mode === 'commuter'))) return;
     try {
       const [stations, messages] = await Promise.all([
         fetchTrafikverketStations(keys.trafikverket, context),
@@ -3423,21 +3472,26 @@ async function handleBoard(url, keys, context) {
     } catch {
       // Tavlan utan järnvägsstörningar.
     }
-  }
+  })();
 
   // Tåg som Trafiklab saknar (stående tåg, tåg mer än en timme fram), från Trafikverket.
-  if (keys.trafikverket && (mode === 'all' || mode === 'train')) {
+  const missingDone = (async () => {
+    if (!(keys.trafikverket && (mode === 'all' || mode === 'train'))) return [];
     // Bara tågrader: buss 537 ska inte gömma tåg 537 (buggpanelen).
     const known = all
       .filter((d) => d.transportMode === 'train' || d.transportMode === 'commuter')
       .flatMap((d) => (d._trainCandidates || []).map((n) => String(n || '').trim()));
     const tvStations = Array.from(new Set(all.map((d) => d._tvStation).filter(Boolean)));
     if (tvStations.length === 0) tvStations.push(url.searchParams.get('stopName') || '');
-    const extra = (
+    return (
       await Promise.all(
         tvStations.slice(0, 4).map((st) => trafikverketMissing(keys.trafikverket, st, direction, known, context))
       )
     ).flat();
+  })();
+
+  const [, , extra] = await Promise.all([updatesDone, messagesDone, missingDone]);
+  {
     const seen = new Set();
     for (const d of extra) {
       if (seen.has(d.id)) continue;
@@ -3628,14 +3682,19 @@ async function flightRefreshSeconds(env) {
   return flightCacheSeconds(Number.isFinite(hour) ? hour : 12, { used, limit: FLIGHT_CALLS_PER_DAY, dayFraction });
 }
 
+let apiCallsTableReady = false;
 async function allowCall(env, api, limit) {
   const db = env && env.HISTORY;
   if (!db) return true;
   try {
     const day = new Date().toISOString().slice(0, 10);
-    await db
-      .prepare('CREATE TABLE IF NOT EXISTS api_calls (day TEXT NOT NULL, api TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, api))')
-      .run();
+    // Tabellen skapas en gång per instans, inte vid varje anrop (halverar D1-frågorna).
+    if (!apiCallsTableReady) {
+      await db
+        .prepare('CREATE TABLE IF NOT EXISTS api_calls (day TEXT NOT NULL, api TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, api))')
+        .run();
+      apiCallsTableReady = true;
+    }
     const row = await db
       .prepare('INSERT INTO api_calls (day, api, n) VALUES (?1, ?2, 1) ON CONFLICT (day, api) DO UPDATE SET n = n + 1 RETURNING n')
       .bind(day, api)
@@ -3644,7 +3703,9 @@ async function allowCall(env, api, limit) {
   } catch {
     // D1 svarar inte (t.ex. slut på dygnets skrivningar): släpp inte igenom allt, utan räkna
     // i minnet och tillåt en tiondel av gränsen per instans, så att kvoterna hos Swedavia
-    // och ResRobot inte rusar iväg.
+    // och ResRobot inte rusar iväg. Swedavia har bara ~80 anrop över på månaden: där stängs
+    // det helt (sparad tavla visas) tills D1 svarar igen.
+    if (api.startsWith('swedavia')) return false;
     return allowInMemory(api, limit);
   }
 }
@@ -3694,6 +3755,28 @@ function countUpstream(url, failed, reason = '') {
   pendingCounts.set(source, c);
 }
 
+/**
+ * ResRobot (Silver 200 000 anrop/30 dagar ≈ 6 600/dygn): varje anrop räknas, inte varje sökning.
+ * Ett tak för allt och egna tak per sorts anrop, så att en robot som sveper "nära mig" inte tar
+ * reseplanerarens anrop (backendpanelen 9 dec 2026).
+ */
+export const RESROBOT_CALLS_PER_DAY = 6000;
+const RESROBOT_PART_LIMITS = {
+  'resrobot-nara': 1500, // location.nearbystops
+  'resrobot-sok': 2000, // location.name
+  'resrobot-tavla': 1500, // departureBoard / arrivalBoard
+};
+export function resrobotPart(url) {
+  const path = String(url || '');
+  if (/\/location\.nearbystops/.test(path)) return 'resrobot-nara';
+  if (/\/location\.name/.test(path)) return 'resrobot-sok';
+  if (/\/(departure|arrival)Board/.test(path)) return 'resrobot-tavla';
+  return '';
+}
+
+/** Bindningarna (D1) för upstreamFetch. Samma objekt för alla anrop i en instans. */
+let requestEnv = null;
+
 /** Längsta väntan på en extern källa när anropet inte sätter en egen gräns. */
 const UPSTREAM_TIMEOUT_MS = 9000;
 
@@ -3702,6 +3785,14 @@ async function upstreamFetch(input, init) {
   const url = typeof input === 'string' ? input : input && input.url;
   // Inget svar på 9 s räknas som fel, så att tavlan hinner falla tillbaka i stället för att snurra.
   const opts = init && init.signal ? init : { ...(init || {}), signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) };
+  if (url && url.startsWith(RESROBOT_BASE) && requestEnv) {
+    const part = resrobotPart(url);
+    const ok =
+      (await allowCall(requestEnv, 'resrobot', RESROBOT_CALLS_PER_DAY)) &&
+      (!part || (await allowCall(requestEnv, part, RESROBOT_PART_LIMITS[part])));
+    // Taket nått: som ett 429 från ResRobot, så att varje anropare faller tillbaka som vid fel.
+    if (!ok) return new Response(JSON.stringify({ error: 'dygnstak' }), { status: 429, headers: { 'Content-Type': 'application/json' } });
+  }
   try {
     const res = await fetch(input, opts);
     // Trafikverket har en enda adress för allt, så skriv vilken objekttyp som inte godtogs.
@@ -3709,7 +3800,7 @@ async function upstreamFetch(input, init) {
     countUpstream(url, isFailure(res.status), label ? `400 ${label}`.slice(0, 60) : String(res.status));
     return res;
   } catch (err) {
-    countUpstream(url, true, err && err.name === 'AbortError' ? 'timeout' : 'nätfel');
+    countUpstream(url, true, err && (err.name === 'AbortError' || err.name === 'TimeoutError') ? 'timeout' : 'nätfel');
     throw err;
   }
 }
@@ -3757,6 +3848,8 @@ const DAILY_LIMITS = {
   'swedavia-flightcount': FLIGHTCOUNT_CALLS_PER_DAY,
   'swedavia-flightdays': FLIGHT_DAY_CALLS_PER_DAY,
   'resrobot-plan': PLAN_CALLS_PER_DAY,
+  resrobot: RESROBOT_CALLS_PER_DAY,
+  ...RESROBOT_PART_LIMITS,
   'resrobot-tidtabell': TIMETABLE_FALLBACK_PER_DAY,
   places: PLACES_CALLS_PER_DAY,
   'geoapify-route': DRIVE_CALLS_PER_DAY,
@@ -3822,19 +3915,39 @@ async function handleHealth(env) {
   }
 }
 
+/**
+ * Swedavia byter en av två nycklar var sjätte månad. Står den andra nyckeln i
+ * SWEDAVIA_FLIGHTINFO_KEY_SECONDARY / SWEDAVIA_WAITTIME_KEY_SECONDARY prövas den en gång
+ * när den första nekas (401/403), så att flyget inte tystnar när en nyckel går ut.
+ */
+export function swedaviaBackupKey(path, env, key) {
+  const name = /^\/waittime/.test(path) ? 'SWEDAVIA_WAITTIME_KEY_SECONDARY' : 'SWEDAVIA_FLIGHTINFO_KEY_SECONDARY';
+  const backup = env && env[name];
+  return backup && backup !== key ? backup : '';
+}
+
 async function swedaviaGet(path, key) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 10_000);
-  try {
-    const res = await upstreamFetch(`${SWEDAVIA}${path}`, {
-      headers: { 'Ocp-Apim-Subscription-Key': key, Accept: 'application/json', 'Cache-Control': 'no-cache' },
-      signal: controller.signal,
-    });
-    if (!res.ok) throw new Error(`Swedavia ${res.status}`);
-    return await res.json();
-  } finally {
-    clearTimeout(timer);
-  }
+  const once = async (k) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10_000);
+    try {
+      return await upstreamFetch(`${SWEDAVIA}${path}`, {
+        headers: { 'Ocp-Apim-Subscription-Key': k, Accept: 'application/json', 'Cache-Control': 'no-cache' },
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  let res = await once(key);
+  const backup = res.status === 401 || res.status === 403 ? swedaviaBackupKey(path, requestEnv, key) : '';
+  if (backup) res = await once(backup);
+  if (!res.ok) throw new Error(`Swedavia ${res.status}`);
+  // Även kroppen får en gräns: ett svar som droppar in byte för byte ska inte hänga tavlan.
+  return await Promise.race([
+    res.json(),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('Swedavia timeout')), 10_000)),
+  ]);
 }
 
 function cacheKeyFor(kind, ...parts) {
@@ -3904,6 +4017,8 @@ async function handleFlights(url, env, context) {
     })
   );
   const toFetch = [today, ...later.filter((_, i) => !laterBodies[i])];
+  const failName = `swedavia-${airport.iata}-${direction}`;
+  if (await failedRecently(failName)) return staleOr(staleKey, { error: 'Kunde inte hämta flygen från Swedavia just nu.' }, 502);
   for (const _ of toFetch) {
     if (!(await allowCall(env, 'swedavia-flightinfo', FLIGHT_CALLS_PER_DAY))) {
       return staleOr(staleKey, { error: 'Flygtiderna uppdateras igen senare.' }, 503);
@@ -3924,6 +4039,7 @@ async function handleFlights(url, env, context) {
     }
     bodies = [...fetched, ...laterBodies.filter(Boolean)];
   } catch {
+    await markFailed(failName, context);
     return staleOr(staleKey, { error: 'Kunde inte hämta flygen från Swedavia just nu.' }, 502);
   }
 
@@ -4059,12 +4175,16 @@ async function handleAvinorFlights(airport, direction, context) {
   if (fresh) return fresh;
   let xml;
   let names;
+  // Avinor vill ha högst ett anrop per 3 minuter: ett fel väntar lika länge innan nästa försök.
+  const failName = `avinor-${airport.iata}-${direction}`;
+  if (await failedRecently(failName)) return staleOr(staleKey, { error: 'Kunde inte hämta flygen från Avinor just nu.' }, 502);
   try {
     [xml, names] = await Promise.all([
       avinorText(`${AVINOR_FLIGHTS}?airport=${airport.iata}&direction=${direction === 'arrivals' ? 'A' : 'D'}&TimeFrom=1&TimeTo=${AVINOR_HOURS_AHEAD}`),
       avinorNames(context),
     ]);
   } catch {
+    await markFailed(failName, context, AVINOR_CACHE_SECONDS);
     return staleOr(staleKey, { error: 'Kunde inte hämta flygen från Avinor just nu.' }, 502);
   }
   const body = {
@@ -4124,24 +4244,28 @@ async function handleWaitTimes(url, env, context) {
   const freshKey = cacheKeyFor('koer', airport.iata);
   const fresh = await cacheGet(freshKey);
   if (fresh) return fresh;
-  if (!(await allowCall(env, 'swedavia-waittime', WAIT_CALLS_PER_DAY))) {
-    // Dygnets anrop är slut: visa senaste sparade mätningen om den är färsk nog.
+  // Senaste sparade mätningen, när dygnets anrop är slut eller Swedavia felar.
+  const savedQueues = async (note) => {
     const since = swedishDateTime(new Date(Date.now() - WAIT_FALLBACK_MINUTES * 60000).toISOString());
     const saved = await latestQueues(env && env.HISTORY, airport.iata, since);
     return jsonResponse(
-      saved.length ? { airport: airport.iata, queues: saved, updatedAt: `${saved[0].at}`, saved: true } : { queues: [] },
+      saved.length ? { airport: airport.iata, queues: saved, updatedAt: `${saved[0].at}`, saved: true } : { queues: [], ...(note ? { note } : {}) },
       200,
-      { 'Cache-Control': 'public, max-age=300' }
+      { 'Cache-Control': 'public, max-age=60' }
     );
-  }
+  };
+  const failName = `swedavia-koer-${airport.iata}`;
+  if (await failedRecently(failName)) return savedQueues('fel nyss');
+  if (!(await allowCall(env, 'swedavia-waittime', WAIT_CALLS_PER_DAY))) return savedQueues('');
   let queues = [];
   let raw;
   try {
     raw = await swedaviaGet(`/waittimepublic/v2/airports/${airport.iata}`, key);
     queues = waitTimes(raw);
   } catch (err) {
-    // Felet syns i svaret (utan nyckel), så att det går att felsöka.
-    return jsonResponse({ queues: [], note: String(err && err.message || 'fel') }, 200, { 'Cache-Control': 'public, max-age=60' });
+    // Felet syns i svaret (utan nyckel), så att det går att felsöka. Nästa minut frågas inte Swedavia.
+    await markFailed(failName, context);
+    return savedQueues(String((err && err.message) || 'fel'));
   }
   if (queues.length === 0) {
     // Okänt format: visa nycklarna i svaret, inte värdena.
@@ -4591,6 +4715,12 @@ async function sha256Hex(text) {
   return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+async function statsKeyOk(key, env) {
+  const k = String(key || '');
+  const expected = env && env.STATS_KEY ? await sha256Hex(env.STATS_KEY) : STATS_KEY_SHA256;
+  return k.length >= 12 && (await sha256Hex(k)) === expected;
+}
+
 export async function handleStats(url, env) {
   const key = String(url.searchParams.get('k') || '');
   const expected = env && env.STATS_KEY ? await sha256Hex(env.STATS_KEY) : STATS_KEY_SHA256;
@@ -4625,6 +4755,7 @@ export async function handleStats(url, env) {
 
 export async function onRequest(context) {
   const { env } = context;
+  requestEnv = env || null;
   if (new URL(context.request.url).searchParams.get('action') === 'health') return await handleHealth(env);
   try {
     return await route(context);
@@ -4688,8 +4819,13 @@ async function cachedRoadList(name, load, context, seconds = ROAD_CACHE_SECONDS)
       // Hämta om nedan
     }
   }
+  if (await failedRecently(`lista-${name}`)) return [];
   const list = await load();
-  if (!list) return [];
+  if (!list) {
+    // Felet sparas en minut, så att alla besökare inte frågar en källa som just felade.
+    await markFailed(`lista-${name}`, context);
+    return [];
+  }
   await cachePut(
     cacheKey,
     new Response(JSON.stringify(list), { headers: { 'Cache-Control': `max-age=${seconds}` } }),
@@ -5290,10 +5426,11 @@ async function fetchVtSituations(env, context, status = {}) {
  * nyckel och månadskvot som fordonspositionerna, så egen dygnsgräns. När gränsen är nådd
  * eller flödet inte svarar används den senaste listan (högst 12 h gammal).
  */
-// 20 min: 14 operatörer × 72 = 1 008 anrop per dygn, inom dygnsgränsen 2 000 (Silver). Var 2 h på Bronze.
-const ALERTS_TTL = 20 * 60;
+// 5 min (flödet uppdateras var 15 s): 14 operatörer × 288 = 4 032 anrop per dygn, inom
+// dygnsgränsen 5 000 och Silver (2 000 000/mån). Var 20 min före backendpanelen, 2 h på Bronze.
+const ALERTS_TTL = 5 * 60;
 const ALERTS_STALE_TTL = 12 * 3600;
-const GTFS_ALERTS_DAILY_LIMIT = 2000;
+const GTFS_ALERTS_DAILY_LIMIT = 5000;
 
 /** Listan för en operatör. mayFetch false: bara det som redan finns i cachen. */
 async function operatorAlerts(key, operator, context, mayFetch = true, status = {}) {
@@ -5385,9 +5522,34 @@ async function gatherDisruptions(env, context, { regional = ALERT_OPERATORS.map(
  * (cachade 2–20 min), så antalet anrop beror inte på antalet besökare. Varje källa
  * får fela för sig; sidan säger då vilken som inte svarar i stället för att vara tom.
  */
+const DISRUPTIONS_SAVED_SECONDS = 6 * 3600;
 async function handleDisruptions(env, context) {
   const { items, sources, now } = await gatherDisruptions(env, context);
-  return jsonResponse({ items, sources, updatedAt: new Date(now).toISOString() }, 200, { 'Cache-Control': 'public, max-age=60' });
+  const saved = new Request('https://cache.alltiditid.se/storningar-sparad-v1');
+  const down = sources.filter((s) => !s.ok && !s.missing).map((s) => s.name);
+  let shown = items;
+  let shownSources = sources;
+  if (down.length) {
+    // En källa svarar inte: visa dess senaste lista (högst 6 h gammal) i stället för ingenting.
+    try {
+      const hit = await cacheGet(saved);
+      const old = hit ? await hit.json() : null;
+      if (old && Array.isArray(old.items)) {
+        const fromOld = old.items.filter((d) => down.includes(d.region ? 'Regionala trafikbolag' : d.from));
+        shown = sortItems([...items, ...refreshPhase(fromOld, now)]);
+        shownSources = sources.map((s) => (down.includes(s.name) ? { ...s, savedAt: old.updatedAt } : s));
+      }
+    } catch {
+      // Utan sparad lista.
+    }
+  } else {
+    await cachePut(
+      saved,
+      new Response(JSON.stringify({ items, updatedAt: new Date(now).toISOString() }), { headers: { 'Cache-Control': `max-age=${DISRUPTIONS_SAVED_SECONDS}` } }),
+      context
+    );
+  }
+  return jsonResponse({ items: shown, sources: shownSources, updatedAt: new Date(now).toISOString() }, 200, { 'Cache-Control': 'public, max-age=60' });
 }
 
 async function route(context) {
@@ -5471,6 +5633,8 @@ async function route(context) {
       return await handleFindTrip(url, keys, context);
     }
     if (action === 'status') {
+      // Felsökningssida: gör ett GTFS-anrop, så bara med statistiknyckeln.
+      if (!(await statsKeyOk(url.searchParams.get('k'), env))) return jsonResponse({ error: 'Hittades inte.' }, 404);
       return await handleStatus(keys, context);
     }
     if (action === 'connections') {
