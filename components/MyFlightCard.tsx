@@ -115,7 +115,7 @@ export default function MyFlightCard({ saved, now, onRemove }: { saved: MyFlight
   }, [candidate, queueReady]);
   const atSecurity = steady ? clock(steady.shownMs) : (bagsFirst ? plan?.atBagDrop : plan?.atSecurity) || '';
   const earlier = earlierNotice(steady, now);
-  const gateStatus = f ? flightStatus(f.gateText, lang) : '';
+  const gateStatus = f ? flightStatus(lang === 'en' && f.gateTextEn ? f.gateTextEn : f.gateText, lang) : '';
   // Samma regel som på Flyg: ingen security-tid som redan passerat (UX-revisionen, fynd 1).
   const stage = f ? gateStage(f, plan, stockholmMinute(now)) : 'ok';
 

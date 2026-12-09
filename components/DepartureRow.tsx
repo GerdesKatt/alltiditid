@@ -171,7 +171,9 @@ export default function DepartureRow({
   const trackShown = trackLabel(trackText(item.track, item.transportMode), lang);
   // Spårbytet syns: det gamla spåret struket och det nya i fet stil, i tio minuter (del 2, idé 3).
   const trackBefore = item.previousTrack && trackShown ? trackLabel(trackText(item.previousTrack, item.transportMode), lang) : '';
-  const sublineRest = [name, ownLabel].filter(Boolean).join(' · ');
+  // Tåg: "via Hallsberg" som på perrongskylten (Trafikverket ViaToLocation).
+  const via = (item.transportMode === 'train' || item.transportMode === 'commuter') && item.viaStops?.length ? `via ${item.viaStops[0]}` : '';
+  const sublineRest = [name, via, ownLabel, item.booking ? t('Beställs i förväg', 'Book in advance') : ''].filter(Boolean).join(' · ');
   const subline = trackBefore ? (
     <>
       <span className="track-changed">
@@ -507,7 +509,7 @@ export default function DepartureRow({
               </>
             ) : isDelayed ? (
               <>
-                <s style={{ color: colors.textFaint }}>{item.scheduledTime}</s> {newTime}
+                <s style={{ color: colors.textFaint }}>{item.scheduledTime}</s> {item.prelim ? `${t('ca', 'approx.')} ` : ''}{newTime}
                 {item.delayMinutes ? ` +${item.delayMinutes}` : ''}
               </>
             ) : early ? (

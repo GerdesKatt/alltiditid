@@ -782,6 +782,13 @@ export default function JourneyPlan({ goal, place, onPlace, fromId, fromName, st
                       <span style={{ flexBasis: '100%', fontSize: 'var(--fs-2)', color: colors.textDim }}>
                         {rides.map(rideLabel).join(' → ')}
                       </span>
+                      {/* Ett byte hinns inte med de levande tiderna (lib/plan.mjs missedTransfer). */}
+                      {trip.unreachable ? (
+                        <span style={{ flexBasis: '100%', display: 'inline-flex', gap: '4px', alignItems: 'center', fontSize: 'var(--fs-2)', fontWeight: 700, color: colors.delayedText }}>
+                          <Icon name="alert" size={14} />
+                          {t('Bytet hinns inte längre', 'The connection can no longer be made')}
+                        </span>
+                      ) : null}
                       {/* Störning på någon del (lib/legNotes.mjs): syns innan man öppnar resan. */}
                       {rides.some((l) => l.kind === 'ride' && l.notes?.length) ? (
                         <span style={{ flexBasis: '100%', display: 'inline-flex', gap: '4px', alignItems: 'center', fontSize: 'var(--fs-2)', fontWeight: 700, color: colors.delayedText }}>
@@ -910,6 +917,10 @@ export function LegRow({ leg }: { leg: Leg }) {
           {leg.direction ? ` ${t('mot', 'to')} ${leg.direction}` : ''}
         </strong>
         {leg.cancelled ? <span style={{ display: 'block', color: colors.amber, fontWeight: 700 }}>{t('Inställd', 'Cancelled')}</span> : null}
+        {leg.replacement ? <span style={{ display: 'block', color: colors.amber, fontWeight: 700 }}>{t('Ersättningstrafik', 'Replacement service')}</span> : null}
+        {leg.booking ? (
+          <span style={{ display: 'block', color: colors.amber, fontWeight: 700 }}>{t('Måste beställas i förväg', 'Must be booked in advance')}</span>
+        ) : null}
         {(leg.notes || []).map((n) => (
           <span key={n.text} style={{ display: 'flex', gap: '4px', margin: '2px 0', color: colors.delayedText, fontWeight: 700 }}>
             <span style={{ flex: 'none' }}>

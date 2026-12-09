@@ -20,6 +20,12 @@ export type PlanLeg =
       to: PlanPoint;
       minutes: number;
       cancelled: boolean;
+      /** Ersättningstrafik eller extratur (ResRobot JourneyStatus). */
+      replacement?: boolean;
+      extra?: boolean;
+      /** Måste beställas i förväg (anropsstyrd trafik). */
+      booking?: boolean;
+      wheelchairLift?: boolean;
       /** Störningar som gäller när delen går (lib/legNotes.mjs), högst två. */
       notes?: { text: string; from: string }[];
       /** Den bokade biljetten (tåg eller flyg) som resten av resan byggs runt. */
@@ -36,6 +42,8 @@ export type PlanTrip = {
   arrDate: string;
   minutes: number;
   changes: number;
+  /** Ett byte hinns inte längre med de levande tiderna (eller ResRobot reachable=false). */
+  unreachable?: boolean;
   legs: PlanLeg[];
 };
 /** Reserven om man missar första linjen: "Missar du den här, ta 07:58". */
