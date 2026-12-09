@@ -366,4 +366,36 @@ SCENARIOS.push(
     at: [['09:30', {}, { plan: { must: ['Trevlig resa'] } }]],
     good: 'Trevlig resa, som förut.',
   }
+,
+  // Tre fält i TrainAnnouncement som inte lästes förut (Nils 9 dec 2026, lib/trainNotes.mjs).
+  {
+    id: 'ersattningsbuss-fran-start',
+    title: 'Sträckan körs med buss redan från Stockholm C (TypeOfTraffic Buss)',
+    to: 'Lund C',
+    before: true,
+    at: [['12:50', each(ROUTE.map((r) => r[0]), { traffic: 'Buss' }), { plan: { must: ['Buss går i stället för tåget', 'inte till spåret'] } }]],
+    good: 'Det är en buss, inte ett tåg: gå till ersättningstrafikens hållplats, inte till spåret.',
+  },
+  {
+    id: 'pastigning-ej-tillaten',
+    title: 'Tåget stannar i Stockholm C men påstigning är inte tillåten',
+    to: 'Lund C',
+    before: true,
+    at: [['12:50', { 'Stockholm C': { other: ['Påstigning ej tillåten'] } }, { plan: { must: ['Du får inte kliva på här'] } }]],
+    good: 'Du får inte kliva på här. Fråga trafikbolaget eller sök en annan resa.',
+  },
+  {
+    id: 'avstigning-ej-tillaten',
+    title: 'Tåget stannar i Lund C men avstigning är inte tillåten',
+    to: 'Lund C',
+    at: [['17:00', merge(ranUntil('Alvesta'), { 'Lund C': { other: ['Avstigning ej tillåten'] } }), { plan: { must: ['avstigning är inte tillåten'] }, mine: { must: ['avstigning är inte tillåten'] } }]],
+    good: 'Avstigning är inte tillåten i Lund C: fråga personalen var du ska kliva av.',
+  },
+  {
+    id: 'planerad-ny-tid',
+    title: 'Banarbete: planerad ny ankomst 17:55 men ingen prognos (PlannedEstimatedTimeAtLocation)',
+    to: 'Lund C',
+    at: [['17:20', merge(ranUntil('Hässleholm C'), { 'Lund C': { arrPlan: '17:55' } }), { plan: { must: ['Kliv av om 35 min'], not: ['Kliv av om 20 min'] }, mine: { must: ['17:55'] } }]],
+    good: 'Räkna på den planerade tiden 17:55, inte tidtabellens 17:40.',
+  }
 );

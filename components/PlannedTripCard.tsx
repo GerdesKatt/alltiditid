@@ -38,7 +38,7 @@ function storeLuggage(on: boolean) {
 
 type Props = { planned: PlannedTrip; now: number; onRemove: () => void; onUpdate?: (p: PlannedTrip) => void };
 
-type Live = { rtTime?: string; track?: string; cancelled?: boolean; arrRt?: string; departed?: boolean; arrived?: boolean; unknown?: boolean; reason?: string; where?: string; endsAt?: string; busFrom?: string; prelim?: boolean; arrSched?: string; arrDate?: string; landCancelled?: boolean };
+type Live = { rtTime?: string; track?: string; cancelled?: boolean; arrRt?: string; departed?: boolean; arrived?: boolean; unknown?: boolean; reason?: string; where?: string; endsAt?: string; busFrom?: string; busAtStart?: string; noBoarding?: boolean; noAlighting?: boolean; prelim?: boolean; arrSched?: string; arrDate?: string; landCancelled?: boolean };
 
 /**
  * Följer den bokade biljetten: ny tid, spår eller gate, inställd. Tåg från Trafikverket varje
@@ -412,7 +412,29 @@ export default function PlannedTripCard({ planned, now, onRemove, onUpdate }: Pr
   if (anchor && anchorRide && al && !anchorCancelled && !al.arrived) {
     const why = al.reason ? ` ${capital(al.reason)}.` : '';
     const off = place(anchorRide.to.name);
-    if (al.endsAt) {
+    if (al.noBoarding) {
+      // Tåget stannar men tar inte upp resenärer här (Trafikverket "Påstigning ej tillåten").
+      big = t('Du får inte kliva på här', "You can't board here");
+      sub = t(
+        `${anchor.label} stannar i ${place(anchorRide.from.name)}, men påstigning är inte tillåten.${why} Fråga trafikbolaget eller sök en annan resa.`,
+        `${anchor.label} stops at ${place(anchorRide.from.name)}, but boarding is not allowed.${why} Ask the operator or find another trip.`
+      );
+      hurry = true;
+    } else if (al.busAtStart) {
+      // Ersättningsbuss redan från påstigningen: leta efter bussen, inte spåret.
+      const vehicle = al.busAtStart === 'taxi' ? t('Taxi', 'A taxi') : t('Buss', 'A bus');
+      sub = t(
+        `${vehicle} går i stället för tåget från ${place(anchorRide.from.name)}. Gå till ersättningstrafikens hållplats, inte till spåret.${why}`,
+        `${vehicle} replaces the train from ${place(anchorRide.from.name)}. Go to the replacement stop, not the platform.${why}`
+      );
+      hurry = true;
+    } else if (al.noAlighting) {
+      sub = t(
+        `${anchor.label} stannar i ${off}, men avstigning är inte tillåten.${why} Fråga personalen var du ska kliva av.`,
+        `${anchor.label} stops at ${off}, but you can't get off there.${why} Ask the staff where to get off.`
+      );
+      hurry = true;
+    } else if (al.endsAt) {
       // Kortad resa: tåget vänder före avstigningen.
       if (al.departed) {
         big = t(`Kliv av i ${place(al.endsAt)}`, `Get off at ${place(al.endsAt)}`);

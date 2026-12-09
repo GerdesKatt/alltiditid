@@ -297,9 +297,11 @@ export default function MyTrainCard({
         </p>
       ) : null}
 
-      {tl && !arrived && !trainCancelled && !shortTurn && (tl.unknown || tl.busFrom || (tl.reason && lateBy > 0)) ? (
+      {tl && !arrived && !trainCancelled && !shortTurn && (tl.unknown || tl.busFrom || tl.noAlighting || (tl.reason && lateBy > 0)) ? (
         <p role="alert" style={{ margin: '4px 0 0', fontSize: 'var(--fs-2)', fontWeight: 700, color: colors.amber }}>
-          {tl.busFrom
+          {tl.noAlighting
+            ? t(`Tåget stannar i ${target.name}, men avstigning är inte tillåten.${tlWhy} Fråga personalen var du ska kliva av.`, `The train stops at ${target.name}, but you can't get off there.${tlWhy} Ask the staff where to get off.`)
+            : tl.busFrom
             ? t(`Buss ersätter tåget efter ${tl.busFrom}.${tlWhy}`, `A bus replaces the train after ${tl.busFrom}.${tlWhy}`)
             : tl.unknown
             ? t(`Trafikverket har ingen ny tid än.${tlWhy} Vi kollar varje minut.`, `Trafikverket has no new time yet.${tlWhy} We check every minute.`)

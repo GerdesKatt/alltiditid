@@ -8,6 +8,8 @@ export type Departure = {
   id: string;
   line: string;
   trainNumber?: string;
+  /** Trafikverket kör turen med buss eller taxi (TypeOfTraffic), fast den har tågets nummer. */
+  replacementBus?: boolean;
   /** Turens id och startdatum hos Trafiklab, för hela resan (buss, T-bana, spårvagn, båt). */
   tripId?: string;
   tripDate?: string;

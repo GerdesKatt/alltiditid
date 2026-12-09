@@ -34,6 +34,7 @@ import { eventsAlong, flowDelayAlong, parseSituations, parseTrafficFlow, routeLi
 import { statsHtml } from '../../lib/statsPage.mjs';
 import { conditionAlong, parseRoadConditions } from '../../lib/roadCondition.mjs';
 import { messagesForStation, parseOperativeEvents } from '../../lib/trainMessages.mjs';
+import { NOTE_FIELDS, announcementNotes, expectedIso } from '../../lib/trainNotes.mjs';
 import { occupancyLevel } from '../../lib/occupancy.mjs';
 import { pickRideTrip } from '../../lib/rideLive.mjs';
 import { SMHI_WARNINGS, activeWarnings, warningsAt } from '../../lib/weatherWarnings.mjs';
@@ -483,6 +484,8 @@ async function fetchTrafikverketStationUpdates(
     <INCLUDE>Canceled</INCLUDE>
     <INCLUDE>TrackAtLocation</INCLUDE>
     <INCLUDE>Deviation</INCLUDE>
+    <INCLUDE>ActivityType</INCLUDE>
+    ${NOTE_FIELDS.map((f) => `<INCLUDE>${f}</INCLUDE>`).join('')}
   </QUERY>
 </REQUEST>`;
 
@@ -503,14 +506,18 @@ async function fetchTrafikverketStationUpdates(
       const advLocal = swedishDateTime(advIso);
       if (!ident || !advLocal) continue;
 
-      const estIso = ann.EstimatedTimeAtLocation || ann.TimeAtLocation || '';
+      // Ersättningsbuss, påstigning ej tillåten och planerad ny tid (lib/trainNotes.mjs).
+      const notes = announcementNotes(ann);
+      const estIso = expectedIso(ann);
       const diff = estIso ? minutesBetweenLocal(advLocal, swedishDateTime(estIso)) : null;
 
-      const deviationText = (Array.isArray(ann.Deviation) ? ann.Deviation : [ann.Deviation])
-        .map((d) => (d && typeof d === 'object' ? d.Description : d))
-        .map((d) => String(d || '').trim())
-        .filter(Boolean)
-        .join(', ');
+      const deviationText = [
+        ...notes.texts,
+        ...(Array.isArray(ann.Deviation) ? ann.Deviation : [ann.Deviation])
+          .map((d) => (d && typeof d === 'object' ? d.Description : d))
+          .map((d) => String(d || '').trim())
+          .filter(Boolean),
+      ].join(' • ');
 
       updatesMap.set(`${ident}|${advLocal}`, {
         // Trafikverket följer alla tåg i realtid. EstimatedTimeAtLocation finns bara
@@ -521,8 +528,10 @@ async function fetchTrafikverketStationUpdates(
         // Signerad avvikelse i minuter: negativ när tåget går eller kommer tidigt.
         offsetMinutes: diff !== null ? diff : 0,
         cancelled: Boolean(ann.Canceled),
-        track: ann.TrackAtLocation ? String(ann.TrackAtLocation).trim() : '',
+        // En buss går inte från ett spår: spåret visas inte.
+        track: ann.TrackAtLocation && !notes.bus ? String(ann.TrackAtLocation).trim() : '',
         deviation: deviationText,
+        ...(notes.bus ? { bus: notes.bus } : {}),
       });
     }
   } catch {
@@ -553,6 +562,7 @@ const TV_INCLUDE = [
   'Advertised',
   'ActivityType',
   'LocationSignature',
+  ...NOTE_FIELDS,
 ]
   .map((f) => `<INCLUDE>${f}</INCLUDE>`)
   .join('');
@@ -1091,6 +1101,11 @@ function applyTrafikverket(departure, tvUpdates, trainNumberCandidates) {
     }
   }
   if (match.track) result.track = trackLabelFor(match.track, departure.transportMode);
+  // Ersättningsbuss med tågets nummer: inget spår, och raden säger att det är en buss.
+  if (match.bus) {
+    result.track = '';
+    result.replacementBus = true;
+  }
   if (match.deviation) {
     result.deviation = match.deviation;
     result._deviationFrom = 'Trafikverket';
@@ -3141,7 +3156,7 @@ function finalizeTiming(d) {
 /** Avvikelser som hör till en enda tur och stannar på raden. */
 // Spårändrat, preliminär tid och liknande är upplysningar om en tur, inte störningar.
 // "Kort tåg, Dörr 2-13" är var man ska stå, inte en störning (UX-revisionen, fynd 6).
-const ROW_ONLY_DEVIATION = /^(kort tåg|långt tåg|dubbelt tåg|går inte hela vägen|inställd|spårändrat|ändrat spår|prel\.? tid|preliminär tid|ny tid saknas|inväntar avgång)/i;
+const ROW_ONLY_DEVIATION = /^(ersättningsbuss|ersättningstaxi|påstigning ej|avstigning ej|planerad ny tid|kort tåg|långt tåg|dubbelt tåg|går inte hela vägen|inställd|spårändrat|ändrat spår|prel\.? tid|preliminär tid|ny tid saknas|inväntar avgång)/i;
 const MAX_DISRUPTIONS = 4;
 
 /**
