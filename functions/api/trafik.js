@@ -778,8 +778,12 @@ async function handleStatus(keys, context) {
   return response;
 }
 
-/** Bronskvoten är 30 000 anrop i månaden: högst så här många per dygn, sedan räknas läget ur tiderna. */
-const GTFS_RT_DAILY_LIMIT = 800;
+/**
+ * Bronskvoten är 30 000 anrop i månaden: högst så här många per dygn, sedan räknas läget ur tiderna.
+ * Med trängsel (150) och störningar (200) blir det 950 per dygn = 29 450 även en månad med 31
+ * dagar (var 800: 1 150 per dygn, över kvoten). Höj till 800 eller mer på Silver.
+ */
+const GTFS_RT_DAILY_LIMIT = 600;
 /** Tavlans egen del av kvoten, för trängsel ombord. 800 + 150 per dygn ryms i bronsnivån. Höj på Silver. */
 const GTFS_RT_BOARD_LIMIT = 150;
 /** Högst så många operatörer per tavla hämtar trängsel. */
@@ -5244,11 +5248,13 @@ async function fetchVtSituations(env, context, status = {}) {
  * får fela för sig; sidan säger då vilken som inte svarar i stället för att vara tom.
  */
 /**
- * Regionala störningar (GTFS Sweden 3 ServiceAlerts) per operatör, cachade 20 min. Samma
+ * Regionala störningar (GTFS Sweden 3 ServiceAlerts) per operatör, cachade 2 h. Samma
  * nyckel och månadskvot som fordonspositionerna, så egen dygnsgräns. När gränsen är nådd
  * eller flödet inte svarar används den senaste listan (högst 12 h gammal).
  */
-const ALERTS_TTL = 20 * 60;
+// 2 h: 14 operatörer × 12 = 168 anrop per dygn, inom dygnsgränsen 200. Var 20 min (1 008 per dygn,
+// gränsen nådd efter ~5 h). Sänk igen på Silver.
+const ALERTS_TTL = 2 * 3600;
 const ALERTS_STALE_TTL = 12 * 3600;
 const GTFS_ALERTS_DAILY_LIMIT = 200;
 
