@@ -37,6 +37,7 @@ import { messagesForStation, parseOperativeEvents } from '../../lib/trainMessage
 import { occupancyLevel } from '../../lib/occupancy.mjs';
 import { pickRideTrip } from '../../lib/rideLive.mjs';
 import { SMHI_WARNINGS, activeWarnings, warningsAt } from '../../lib/weatherWarnings.mjs';
+import { PLANNED_DAYS, parseSlDeviations, parseVtSituations, railItems, sortItems, weatherItems } from '../../lib/disruptionsPage.mjs';
 import { NOBIL_SEARCH, OVERPASS, PARK_RADIUS_M, overpassQuery, parseNobil, parseOverpass } from '../../lib/carPark.mjs';
 import { DB_OPENBOARDS, DB_STADA, DE_PREFIX, dbBoard, evaOf, knownStationHits, openBoardsRequest, stadaHits } from '../../lib/germany.mjs';
 import { createBadQueryMemo, tvQueryLabel } from '../../lib/tvQuery.mjs';
@@ -4692,10 +4693,10 @@ const OPERATIVE_EVENT_INCLUDE = [
   'TrafficImpact.SelectedSection.SectionLocation.Affected',
 ];
 
-async function fetchTrainMessages(key, context) {
+async function fetchTrainMessages(key, context, status = {}) {
   if (!key) return [];
   return cachedRoadList(
-    'trainmessage-v2',
+    'trainmessage-v3',
     async () => {
       const filter =
         '<FILTER><EQ name="Deleted" value="false" /><GTE name="TrafficImpact.PublicMessage.EndDateTime" value="$now" /><EXISTS name="TrafficImpact.PublicMessage.Description" value="true" /></FILTER>';
@@ -4705,7 +4706,9 @@ async function fetchTrainMessages(key, context) {
       const list =
         (await trafikverketList(key, 'OperativeEvent', `${head}${filter}${include}</QUERY>`)) ||
         (await trafikverketList(key, 'OperativeEvent', `${head}${filter}</QUERY>`));
-      return list ? parseOperativeEvents(list, Date.now()) : null;
+      if (!list) status.failed = true;
+      // En veckas planerade störningar också (sidan Störningar); tavlan filtrerar på start.
+      return list ? parseOperativeEvents(list, Date.now(), PLANNED_DAYS * 86_400_000) : null;
     },
     context
   );
@@ -4741,15 +4744,19 @@ async function handleFerryRoad(url, env, context) {
 }
 
 /** SMHI:s vädervarningar som gäller snart, cachade tio minuter (en hämtning för hela landet). */
-async function fetchWeatherWarnings(context) {
+async function fetchWeatherWarnings(context, status = {}) {
   return cachedRoadList(
-    'smhi-warnings-v1',
+    'smhi-warnings-v2',
     async () => {
       try {
         const res = await upstreamFetch(SMHI_WARNINGS, { signal: AbortSignal.timeout(6000) });
-        if (!res.ok) return null;
+        if (!res.ok) {
+          status.failed = true;
+          return null;
+        }
         return activeWarnings(await res.json(), Date.now());
       } catch {
+        status.failed = true;
         return null;
       }
     },
@@ -5099,6 +5106,99 @@ async function handleNordicBoard(url, env, context) {
   return jsonResponse({ ...body, departures }, 200, { 'Cache-Control': `public, max-age=${NORDIC_CACHE_SECONDS}` });
 }
 
+const SL_DEVIATIONS_URL = 'https://deviations.integration.sl.se/v1/messages?future=true';
+const VT_SITUATIONS_URL = 'https://ext-api.vasttrafik.se/ts/v1/traffic-situations';
+
+/** SL:s störningar och planerade avvikelser, hela länet, cachade två minuter (ingen nyckel; SL ber om högst ett anrop i minuten). */
+async function fetchSlDeviations(context, status = {}) {
+  return cachedRoadList(
+    'sl-deviations-v1',
+    async () => {
+      try {
+        const res = await upstreamFetch(SL_DEVIATIONS_URL, { signal: AbortSignal.timeout(6000) });
+        if (!res.ok) throw new Error(`SL deviations ${res.status}`);
+        return parseSlDeviations(await res.json(), Date.now());
+      } catch {
+        status.failed = true;
+        return null;
+      }
+    },
+    context,
+    120
+  );
+}
+
+/** Västtrafiks trafikstörningar (Traffic Situations v1), cachade två minuter. Samma nyckel som tavlan. */
+async function fetchVtSituations(env, context, status = {}) {
+  if (!env.VASTTRAFIK_KEY || !env.VASTTRAFIK_SECRET) {
+    status.missing = true;
+    return [];
+  }
+  return cachedRoadList(
+    'vt-situations-v1',
+    async () => {
+      try {
+        let token = await getVasttrafikToken(env.VASTTRAFIK_KEY, env.VASTTRAFIK_SECRET, context);
+        let res = await upstreamFetch(VT_SITUATIONS_URL, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(6000) });
+        if (res.status === 401 || res.status === 403) {
+          token = await getVasttrafikToken(env.VASTTRAFIK_KEY, env.VASTTRAFIK_SECRET, context, true);
+          res = await upstreamFetch(VT_SITUATIONS_URL, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(6000) });
+        }
+        if (!res.ok) throw new Error(`Västtrafik ts ${res.status}`);
+        const data = await res.json();
+        return parseVtSituations(Array.isArray(data) ? data : data?.results || data?.trafficSituations || [], Date.now());
+      } catch {
+        status.failed = true;
+        return null;
+      }
+    },
+    context,
+    120
+  );
+}
+
+/**
+ * GET action=disruptions: sidan Störningar. Allt kommer ur listor för hela landet
+ * (cachade 2–10 min), så antalet anrop beror inte på antalet besökare. Varje källa
+ * får fela för sig; sidan säger då vilken som inte svarar i stället för att vara tom.
+ */
+async function handleDisruptions(env, context) {
+  const now = Date.now();
+  const key = env && env.TRAFIKVERKET_API_KEY;
+  const st = { tv: {}, sl: {}, vt: {}, smhi: {} };
+  const safe = (p) => p.catch(() => null);
+  const [stations, rail, sl, vt, weather] = await Promise.all([
+    key ? safe(fetchTrafikverketStations(key, context)) : [],
+    key ? safe(fetchTrainMessages(key, context, st.tv)) : ((st.tv.missing = true), []),
+    safe(fetchSlDeviations(context, st.sl)),
+    safe(fetchVtSituations(env, context, st.vt)),
+    safe(fetchWeatherWarnings(context, st.smhi)),
+  ]);
+  const name = stationNamer(stations || []);
+  const items = sortItems([
+    ...railItems(rail || [], name, now),
+    // Cachade listor kan innehålla det som hunnit ta slut: phaseOf körs om med aktuell tid.
+    ...(sl || []).filter((d) => !(d.end < now)).map((d) => ({ ...d, phase: d.start > now + 30 * 60_000 ? 'planned' : 'now' })),
+    ...(vt || []).filter((d) => !(d.end < now)).map((d) => ({ ...d, phase: d.start > now + 30 * 60_000 ? 'planned' : 'now' })),
+    ...weatherItems(weather || [], now),
+  ]);
+  const source = (label, s, list) => ({ name: label, ok: !s.failed && !s.missing && list !== null, ...(s.missing ? { missing: true } : {}) });
+  return jsonResponse(
+    {
+      items,
+      sources: [
+        source('Trafikverket', st.tv, rail),
+        source('SL', st.sl, sl),
+        source('Västtrafik', st.vt, vt),
+        source('SMHI', st.smhi, weather),
+      ],
+      updatedAt: new Date(now).toISOString(),
+    },
+    200,
+    { 'Cache-Control': 'public, max-age=60' }
+  );
+}
+
 async function route(context) {
   const { request, env } = context;
   const url = new URL(request.url);
@@ -5112,6 +5212,7 @@ async function route(context) {
 
   // Flyg, kötider och lånecyklar kräver inga Trafiklab-nycklar.
   try {
+    if (action === 'disruptions') return await handleDisruptions(env, context);
     if (action === 'flights') return await handleFlights(url, env, context);
     if (action === 'waittimes') return await handleWaitTimes(url, env, context);
     if (action === 'queueforecast') return await handleQueueForecast(url, env, context);

@@ -129,6 +129,12 @@ export default function DisruptionBox({ disruptions, inline = false }: Props) {
           </button>
         </li>
       ))}
+      {/* Tavlan visar högst fyra; resten, och det planerade, finns på sidan Störningar. */}
+      <li style={{ padding: '4px 0 0', borderTop: `1px solid ${colors.delayedBorder}` }}>
+        <a href="/storningar" style={{ ...linkButton, display: 'inline-flex', alignItems: 'center', padding: 0, color: colors.text }}>
+          {t('Alla störningar och det som är planerat', 'All disruptions and planned work')}
+        </a>
+      </li>
     </ul>
   ) : null;
 

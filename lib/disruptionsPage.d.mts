@@ -1,0 +1,24 @@
+export type PageDisruption = {
+  id: string;
+  from: string;
+  title: string;
+  titleEn?: string;
+  text: string;
+  lines: string[];
+  stops: string[];
+  start?: number;
+  end?: number;
+  phase: 'now' | 'planned';
+  severity: number;
+};
+export const PLANNED_DAYS: number;
+export function phaseOf(start: number | null, end: number | null, nowMs: number): '' | 'now' | 'planned';
+export function slLineLabel(line: unknown): string;
+export function parseSlDeviations(list: unknown, nowMs?: number): PageDisruption[];
+export function parseVtSituations(list: unknown, nowMs?: number): PageDisruption[];
+export function railItems(messages: unknown, nameOf?: (sig: string) => string, nowMs?: number): PageDisruption[];
+export function weatherItems(warnings: unknown, nowMs?: number): PageDisruption[];
+export function sortItems(items: PageDisruption[]): PageDisruption[];
+export function matchesQuery(item: PageDisruption, query: string): boolean;
+export function whenClock(atMs: number, nowMs: number, lang?: string): string;
+export function whenText(item: PageDisruption, nowMs: number, lang?: string): string;
