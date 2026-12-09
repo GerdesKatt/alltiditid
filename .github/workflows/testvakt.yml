@@ -1,0 +1,54 @@
+name: Testvakt
+
+# Varje natt: alla tester och störningsbänken, så att en gammal bugg som kommer tillbaka
+# syns innan Nils ser den. Buggpanelens tester körs också i UTC (Cloudflare kör i UTC) och
+# med en finsk telefon (Europe/Helsinki). Faller något öppnas ett ärende med etiketten
+# "testvakt"; när allt är grönt igen stängs det. Gratis: ryms i GitHubs gratisminuter.
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  tester:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Alla tester (svensk tid) och bänken
+        id: sv
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee sv.log
+      - name: Buggpanelens tester i UTC och finsk tid
+        id: tz
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          TZ=UTC node --test test/buggpanel.test.mjs 2>&1 | tee utc.log
+          TZ=Europe/Helsinki node --test test/buggpanel.test.mjs 2>&1 | tee hel.log
+      - name: Ärende vid fel, stäng när grönt
+        run: |
+          open=$(gh issue list --label testvakt --state open --json number --jq '.[0].number // empty')
+          if [ "${{ steps.sv.outcome }}" = "success" ] && [ "${{ steps.tz.outcome }}" = "success" ]; then
+            if [ -n "$open" ]; then gh issue close "$open" --comment "Grönt igen $(date -u +%F)."; fi
+            exit 0
+          fi
+          body=$(printf 'Testvakten föll %s.\n\n```\n%s\n```\n' "$(date -u +%F)" "$(grep -hE '^not ok|^# (pass|fail)|✗' sv.log utc.log hel.log 2>/dev/null | head -40)")
+          gh label create testvakt --color D93F0B --force >/dev/null 2>&1 || true
+          if [ -n "$open" ]; then gh issue comment "$open" --body "$body"; else gh issue create --title "Testvakten: tester faller" --label testvakt --body "$body"; fi
+          exit 1

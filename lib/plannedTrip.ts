@@ -5,7 +5,7 @@
 import type { Anchor } from './ticket.mjs';
 import { track } from './track';
 
-export type PlanPoint = { name: string; time: string; rtTime: string; track: string; date?: string; id?: string };
+export type PlanPoint = { name: string; time: string; rtTime: string; track: string; date?: string; rtDate?: string; id?: string };
 export type PlanLeg =
   | { kind: 'walk'; from: PlanPoint; to: PlanPoint; minutes: number; meters: number; transfer?: boolean; wait?: number }
   | {

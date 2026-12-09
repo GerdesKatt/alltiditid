@@ -480,3 +480,36 @@ SCENARIOS.push(
     good: 'Gate stängd. Kontakta flygbolaget.',
   }
 );
+
+// Buggpanelen 9 dec 2026: en nattbuss som blir sen förbi midnatt. Realtiden 00:20 får planerat
+// datum, så kortet trodde att bussen gått för 23,5 timme sedan och sade Framme.
+const NEXT_DAY = '2026-12-09';
+function nightBus() {
+  return {
+    to: 'Fruängen',
+    from: 'Hemma',
+    savedAt: 0,
+    trip: {
+      dep: '23:45', arr: '00:00', depDate: DATE, arrDate: NEXT_DAY, minutes: 15, changes: 0,
+      legs: [
+        { kind: 'walk', from: B('Hemma', '', '23:45'), to: B('Herrängens gård', '740001', '23:48'), minutes: 3, meters: 200 },
+        { kind: 'ride', mode: 'bus', line: 'Buss 144', direction: 'Fruängen', from: B('Herrängens gård', '740001', '23:50'), to: { ...B('Fruängen', '740002', '00:00'), date: NEXT_DAY }, minutes: 10, cancelled: false },
+      ],
+    },
+  };
+}
+SCENARIOS.push({
+  id: 'nattbuss-over-midnatt',
+  title: 'Nattbussen 23:50 är 30 min sen och går 00:20',
+  noMyTrain: true,
+  planned: nightBus,
+  respond: trips({
+    bus: [
+      stop('Herrängens gård', '740001', { departure: { scheduled: '23:50', estimated: '00:20', delay: 30 } }),
+      stop('Fruängen', '740002', { arrival: { scheduled: '00:00', estimated: '00:30', delay: 30 } }),
+    ],
+    metro: metroOnTime,
+  }),
+  at: [['23:55', {}, { plan: { must: ['00:20'], not: ['\nFramme', '(kortet visas inte)'] } }]],
+  good: 'Bussen går 00:20, 30 min sent. Inte Framme och inte borta.',
+});

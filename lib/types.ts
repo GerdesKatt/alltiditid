@@ -94,6 +94,8 @@ export type Flight = {
   newTime?: string;
   /** Har lyft eller landat. */
   done?: boolean;
+  /** Omdirigerat till en annan flygplats (Swedavia DIV). */
+  diverted?: boolean;
   statusText?: string;
   terminal?: string;
   gate?: string;

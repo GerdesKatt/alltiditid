@@ -607,6 +607,16 @@ export default function PickupPage() {
           {t(`${flight.flightId} till ${airportName} är inställt. Hör av dig till den du skulle hämta.`, `${flight.flightId} to ${airportName} is cancelled. Check with the person you are picking up.`)}
         </p>
       );
+    } else if (flight.diverted && !flight.done) {
+      // Omdirigerat: planet landar någon annanstans. Ingen "Åk senast" mot fel flygplats.
+      body = (
+        <p style={{ color: colors.amber, fontWeight: 700 }}>
+          {t(
+            `${flight.flightId} leds om och landar inte på ${airportName} som planerat. Åk inte än: hör av dig till den du ska hämta.`,
+            `${flight.flightId} is diverted and will not land at ${airportName} as planned. Don't leave yet: check with the person you are picking up.`
+          )}
+        </p>
+      );
     } else if (flight.done && targetMs !== null && now > targetMs + 30 * 60_000) {
       body = (
         <>

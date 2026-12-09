@@ -55,6 +55,8 @@ type Props = {
   offline: boolean;
   now: number;
   source: BoardSource;
+  /** Också tidtabellen är tom de närmaste timmarna: inget fel, sista avgången har gått. */
+  timetableEmpty?: boolean;
   selectedTripId: string | null;
   onSelectOnBoard: (item: Departure) => void;
   /** Sparad "Min resa" (bara vid avgångar), hållplatsen som visas och växlingen. */
@@ -196,6 +198,7 @@ export default function DepartureBoard({
   offline,
   now,
   source,
+  timetableEmpty = false,
   selectedTripId,
   onSelectOnBoard,
   myTrip,
@@ -374,7 +377,7 @@ export default function DepartureBoard({
   // Helt tom tavla dagtid betyder oftast att en källa svarar fel, inte att inget går. Då
   // föreslås ingen taxi, utan tavlan säger att datan kan saknas (UX-revisionen, fynd 8).
   const hourNow = stockholmHour(now);
-  const daytimeEmpty = departures.length === 0 && hourNow >= 5 && hourNow < 23;
+  const daytimeEmpty = departures.length === 0 && hourNow >= 5 && hourNow < 23 && !timetableEmpty;
   const showTaxi = sparse && !(sparse.kind === 'none' && daytimeEmpty);
   const fallback =
     showTaxi || waiting?.kind === 'wait' ? (
@@ -473,7 +476,7 @@ export default function DepartureBoard({
             ) : null}
           </span>
           {hasDisruption ? (
-            <DisruptionBox disruptions={shownDisruptions} inline />
+            <DisruptionBox disruptions={shownDisruptions} inline place={stopName} />
           ) : null}
           {hasDisruption ? <span aria-hidden="true" style={{ marginRight: 'auto' }} /> : null}
           {direction === 'departures' && !errorMsg ? (
