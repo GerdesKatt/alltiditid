@@ -11,6 +11,10 @@ import { buildStopList } from '../lib/stopList.mjs';
 
 const OUT = new URL('../data/stops.json', import.meta.url);
 const FALLBACK = new URL('../data/stops.fallback.json', import.meta.url);
+// Hållplatser som redan har en sida som Google känner till. De behålls i varje bygge, så
+// att sidorna inte svarar 404 när en hållplats glider ner under de 500 största.
+// Lägg till nya id:n här när listan har vuxit (skriv ut dem med KEEP_REPORT=1).
+const KEEP = new URL('../data/stops.keep.json', import.meta.url);
 // Samma lista för appen i webbläsaren (stationsbladet och adresser som /slussen-t-bana).
 const PUBLIC_OUT = new URL('../public/stops.json', import.meta.url);
 const LIMIT = Number(process.argv[2]) || 500;
@@ -25,7 +29,11 @@ async function fromTrafiklab() {
     });
     if (!res.ok) throw new Error(`status ${res.status}`);
     const data = await res.json();
-    return buildStopList(Array.isArray(data.stop_groups) ? data.stop_groups : [], LIMIT);
+    const keep = JSON.parse(await readFile(KEEP, 'utf8'));
+    const list = buildStopList(Array.isArray(data.stop_groups) ? data.stop_groups : [], LIMIT, keep);
+    const added = list.filter((s) => !keep.includes(s.id)).map((s) => s.id);
+    if (added.length) console.log(`fetch-stops: ${added.length} nya hållplatser som inte finns i stops.keep.json${process.env.KEEP_REPORT ? `: ${added.join(',')}` : ''}`);
+    return list;
   } finally {
     clearTimeout(timer);
   }

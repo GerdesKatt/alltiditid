@@ -36,3 +36,12 @@ test('begränsningen följs', () => {
   const many = Array.from({ length: 20 }, (_, i) => g(String(740100000 + i), `Hållplats ${i}`, 100 + i, ['BUS'], 59 + i / 100, 18));
   assert.equal(buildStopList(many, 5).length, 5);
 });
+
+test('hållplatser i keep-listan behålls även utanför de största', () => {
+  const g = (id, name, daily) => ({ id, name, average_daily_stop_times: daily, transport_modes: ['BUS'], area_type: 'RIKSHALLPLATS', stops: [{ name, lat: 59 + daily / 1e4, lon: 18 }] });
+  const groups = [g('740000001', 'Stor', 900), g('740000002', 'Mellan', 500), g('740000003', 'Liten', 10)];
+  assert.deepEqual(buildStopList(groups, 2).map((s) => s.name), ['Stor', 'Mellan']);
+  const kept = buildStopList(groups, 2, ['740000003', '740009999']);
+  assert.deepEqual(kept.map((s) => s.name), ['Stor', 'Mellan', 'Liten']);
+  assert.equal(kept[2].slug, 'liten');
+});
