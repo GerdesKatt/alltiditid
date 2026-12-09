@@ -487,6 +487,7 @@ async function fetchTrafikverketStationUpdates(
     <INCLUDE>TrackAtLocation</INCLUDE>
     <INCLUDE>Deviation</INCLUDE>
     <INCLUDE>ActivityType</INCLUDE>
+    <INCLUDE>Deleted</INCLUDE>
     ${NOTE_FIELDS.map((f) => `<INCLUDE>${f}</INCLUDE>`).join('')}
   </QUERY>
 </REQUEST>`;
@@ -506,7 +507,8 @@ async function fetchTrafikverketStationUpdates(
       const ident = String(ann.AdvertisedTrainIdent || '').trim();
       const advIso = ann.AdvertisedTimeAtLocation;
       const advLocal = swedishDateTime(advIso);
-      if (!ident || !advLocal) continue;
+      // Borttagna annonseringar (Deleted) är inga tåg.
+      if (!ident || !advLocal || ann.Deleted === true) continue;
 
       // Ersättningsbuss, påstigning ej tillåten och planerad ny tid (lib/trainNotes.mjs).
       const notes = announcementNotes(ann);
@@ -562,6 +564,7 @@ const TV_INCLUDE = [
   'ProductInformation',
   'InformationOwner',
   'Advertised',
+  'Deleted',
   'ActivityType',
   'LocationSignature',
   ...NOTE_FIELDS,
@@ -676,6 +679,14 @@ async function handleTrain(url, keys, context) {
     );
   }
   return jsonResponse({ error: askedOk && asked !== today ? `Hittade inget tåg ${number} den dagen.` : `Hittade inget tåg ${number} i dag.` }, 404);
+}
+
+/** Trängsel från ett GPS-läge som är äldre än så här visas inte: den kan gälla förra hållplatsen. */
+const OCCUPANCY_MAX_AGE_S = 600;
+/** Är fordonsläget [lat, lon, tid (s), trängsel] färskt nog? Utan tidsstämpel räknas det som färskt. */
+function freshFix(fix, now = Date.now()) {
+  const ts = Number(fix && fix[2]) || 0;
+  return !ts || now / 1000 - ts <= OCCUPANCY_MAX_AGE_S;
 }
 
 /**
@@ -915,7 +926,7 @@ async function handleTrip(url, keys, context) {
     if (keys.gtfsRt && operator && underway) {
       const positions = await operatorPositions(keys.gtfsRt, operator, context);
       const fix = positions[id];
-      if (fix && occupancyLevel(fix[3])) located = { ...located, occupancy: occupancyLevel(fix[3]) };
+      if (fix && freshFix(fix) && occupancyLevel(fix[3])) located = { ...located, occupancy: occupancyLevel(fix[3]) };
       if (fix) {
         located = applyGps(
           located,
@@ -1116,7 +1127,11 @@ function applyTrafikverket(departure, tvUpdates, trainNumberCandidates) {
       result.estimatedTime = result.scheduledTime;
     }
   }
-  if (match.track) result.track = trackLabelFor(match.track, departure.transportMode);
+  if (match.track) {
+    result.track = trackLabelFor(match.track, departure.transportMode);
+    // Trafikverkets spår gäller; Trafiklabs tidtabellsspår säger då inget om ett byte.
+    delete result.previousTrack;
+  }
   // Ersättningsbuss med tågets nummer: inget spår, och raden säger att det är en buss.
   if (match.bus) {
     result.track = '';
@@ -1228,6 +1243,10 @@ function mapRealtimeCall(call, direction) {
 
   const platform =
     call.realtime_platform?.designation || call.scheduled_platform?.designation || '';
+  // Spåret/läget ändrat redan innan någon öppnade tavlan: realtid skiljer sig från tidtabellen.
+  const plannedPlatform = String(call.scheduled_platform?.designation || '').trim();
+  const realPlatform = String(call.realtime_platform?.designation || '').trim();
+  const platformChanged = !isCancelled && plannedPlatform && realPlatform && plannedPlatform !== realPlatform;
 
   return {
     id: `${call.trip?.trip_id || scheduledIso}-${call.trip?.start_date || ''}-${scheduledTime}`,
@@ -1246,6 +1265,7 @@ function mapRealtimeCall(call, direction) {
     status: isCancelled ? 'cancelled' : isDelayed ? 'delayed' : 'on-time',
     hasRealtime,
     track: trackLabelFor(platform, itemMode),
+    ...(platformChanged ? { previousTrack: trackLabelFor(plannedPlatform, itemMode) } : {}),
     deviation: alertsToText(call.alerts),
     viaStops: [],
     directionType: direction,
@@ -1791,23 +1811,34 @@ const DIGITRAFFIC_HEADERS = { 'Digitraffic-User': 'alltiditid.se/1.0', 'Accept-E
 const SEA_CACHE_SECONDS = 120;
 const SEA_STALE_SECONDS = 6 * 60 * 60;
 
-/** Anlöpen för en finsk hamn: v1 så länge den har data (till 1.1.2027), annars v2. */
+/**
+ * Anlöpen för en finsk hamn: v2 (visits) först, eftersom Digitraffic slutar uppdatera
+ * v1 vid årsskiftet 2026/2027. v1 bara som reserv om v2 felar eller saknar färska anlöp.
+ */
 async function fetchPortCalls(locode) {
-  let v1Error = null;
+  const isFresh = (data) => normalizeCalls(data).some((c) => Date.parse(c.etd || c.eta) > Date.now() - 6 * 60 * 60 * 1000);
+  let v2 = null;
+  let v2Error = null;
   try {
-    const res = await upstreamFetch(`${DIGITRAFFIC_PORT_CALLS}?locode=${locode}`, { headers: DIGITRAFFIC_HEADERS });
+    const res = await upstreamFetch(`${DIGITRAFFIC_VISITS}?portOfCall=${locode}`, { headers: DIGITRAFFIC_HEADERS, signal: AbortSignal.timeout(8000) });
+    if (res.ok) {
+      v2 = await res.json();
+      if (isFresh(v2)) return v2;
+    } else v2Error = new Error(String(res.status));
+  } catch (err) {
+    v2Error = err;
+  }
+  try {
+    const res = await upstreamFetch(`${DIGITRAFFIC_PORT_CALLS}?locode=${locode}`, { headers: DIGITRAFFIC_HEADERS, signal: AbortSignal.timeout(8000) });
     if (res.ok) {
       const data = await res.json();
-      const calls = normalizeCalls(data);
-      const fresh = calls.some((c) => Date.parse(c.etd || c.eta) > Date.now() - 6 * 60 * 60 * 1000);
-      if (fresh) return data;
-    } else v1Error = new Error(String(res.status));
-  } catch (err) {
-    v1Error = err;
+      if (isFresh(data) || !v2) return data;
+    }
+  } catch {
+    // v1 är bara reserv.
   }
-  const res = await upstreamFetch(`${DIGITRAFFIC_VISITS}?portOfCall=${locode}`, { headers: DIGITRAFFIC_HEADERS });
-  if (!res.ok) throw v1Error || new Error(String(res.status));
-  return await res.json();
+  if (v2) return v2;
+  throw v2Error || new Error('Digitraffic svarade inte');
 }
 
 /** Tavlan för en hamn i Finland eller på Åland (id "uf:<LOCODE>"), från Digitraffic. */
@@ -2968,7 +2999,7 @@ async function fetchSlUpdates(site) {
   updates.disruptions = (Array.isArray(data.stop_deviations) ? data.stop_deviations : [])
     .map((dev) => ({
       text: String(dev?.message || '').trim(),
-      importance: Number(dev?.importance_level) || 9,
+      importance: Number(dev?.importance_level ?? dev?.importance) || 9,
       designations: (dev?.scope?.lines || [])
         .map((l) => String(l?.designation || '').trim().toLowerCase())
         .filter(Boolean),
@@ -3019,7 +3050,7 @@ function slDeviationText(deviations) {
   if (!Array.isArray(deviations)) return '';
   return deviations
     .filter((d) => d && d.message)
-    .sort((a, b) => (Number(a.importance_level) || 9) - (Number(b.importance_level) || 9))
+    .sort((a, b) => (Number(a.importance_level ?? a.importance) || 9) - (Number(b.importance_level ?? b.importance) || 9))
     .map((d) => String(d.message).trim())
     .slice(0, 1)
     .join('');
@@ -3443,7 +3474,7 @@ async function handleBoard(url, keys, context) {
       for (const d of timed) {
         if (!d.tripId) continue;
         const fix = byOp.get(gtfsOperator({ name: d._agency }))?.[d.tripId];
-        const level = fix ? occupancyLevel(fix[3]) : '';
+        const level = fix && freshFix(fix) ? occupancyLevel(fix[3]) : '';
         if (level) d.occupancy = level;
       }
     } catch {
@@ -3470,7 +3501,9 @@ async function handleBoard(url, keys, context) {
   const departures = timed
     .map(
       ({ _trainCandidates, _scheduledLocal, _agency, _designation, _coords, _tvStation, _offsetMin, _deviationFrom, ...rest }) => {
-        const out = compactDeparture(rest.track ? { ...rest, track: trackText(rest.track, rest.transportMode) } : rest);
+        const shown = rest.track ? { ...rest, track: trackText(rest.track, rest.transportMode) } : rest;
+        if (shown.previousTrack && (!shown.track || trackText(shown.previousTrack, shown.transportMode) === shown.track)) delete shown.previousTrack;
+        const out = compactDeparture(shown);
         // Avsändaren av avvikelsetexten, bara för störningsrutan (tas bort i groupDisruptions).
         const from = out.deviation ? _deviationFrom || senderLabel(_agency) : '';
         return from ? { ...out, _from: from } : out;
@@ -3661,11 +3694,16 @@ function countUpstream(url, failed, reason = '') {
   pendingCounts.set(source, c);
 }
 
+/** Längsta väntan på en extern källa när anropet inte sätter en egen gräns. */
+const UPSTREAM_TIMEOUT_MS = 9000;
+
 /** fetch som räknar anrop och fel per källa. */
 async function upstreamFetch(input, init) {
   const url = typeof input === 'string' ? input : input && input.url;
+  // Inget svar på 9 s räknas som fel, så att tavlan hinner falla tillbaka i stället för att snurra.
+  const opts = init && init.signal ? init : { ...(init || {}), signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) };
   try {
-    const res = await fetch(input, init);
+    const res = await fetch(input, opts);
     // Trafikverket har en enda adress för allt, så skriv vilken objekttyp som inte godtogs.
     const label = res.status === 400 && url === TRAFIKVERKET_URL ? tvQueryLabel(init && init.body) : '';
     countUpstream(url, isFailure(res.status), label ? `400 ${label}`.slice(0, 60) : String(res.status));
@@ -4525,7 +4563,7 @@ export async function handleRain(url, context) {
   let rain = null;
   for (const u of smhiUrls(lat, lon)) {
     try {
-      const res = await fetch(u, { headers: { Accept: 'application/json' }, cf: { cacheTtl: RAIN_CACHE_S } });
+      const res = await upstreamFetch(u, { headers: { Accept: 'application/json' }, cf: { cacheTtl: RAIN_CACHE_S }, signal: AbortSignal.timeout(6000) });
       if (!res.ok) continue;
       rain = rainSoon(await res.json(), Date.now());
       if (rain) break;
