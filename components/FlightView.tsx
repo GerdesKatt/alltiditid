@@ -606,8 +606,8 @@ function FlightRow({
   const cancelled = f.status === 'cancelled';
   const delayed = f.status === 'delayed';
   const left = countdown(f, now, lang);
-  const statusText = flightStatus(f.statusText, lang);
-  const where = !arrivals && f.gate ? `Gate ${f.gate}` : '';
+  const statusText = flightStatus(lang === 'en' && f.statusTextEn ? f.statusTextEn : f.statusText, lang);
+  const where = !arrivals && f.gate ? `Gate ${f.gate}` : arrivals && f.belt ? `${t('Band', 'Belt')} ${f.belt}` : '';
   // Kötiden nu gäller bara om flyget går inom tre timmar; senare säger "Brukar vara" mer.
   const departsAt = parseLocal(f.expectedAt);
   const soon = departsAt !== null && departsAt - now < 3 * 3600_000;
@@ -666,7 +666,7 @@ function FlightRow({
     ? `${t('Ny tid', 'New time')} ${f.newTime} · +${f.delayMinutes}`
     : stage === 'closed'
     ? t('Gate stängd', 'Gate closed')
-    : flightStatus(f.gateText, lang) || statusText || (plan ? `${t('Boarding ca', 'Boarding ~')} ${plan.boarding}` : left);
+    : flightStatus(lang === 'en' && f.gateTextEn ? f.gateTextEn : f.gateText, lang) || statusText || (plan ? `${t('Boarding ca', 'Boarding ~')} ${plan.boarding}` : left);
 
   // Status och anmärkningar utan upprepning ("Startat" och "Startat 17:40" blir en rad).
   const notes = [...(statusText && statusText !== statusLine ? [statusText] : []), ...(f.remarks || [])].filter(

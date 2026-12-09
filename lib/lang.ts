@@ -152,6 +152,7 @@ const FLIGHT_STATUS_EN: [RegExp, string][] = [
   [/^Omdirigerad\b/i, 'Diverted'],
   [/^Enligt tidtabell\b/i, 'On schedule'],
   [/^I tid\b/i, 'On time'],
+  [/^Ny information\b/i, 'New information'],
 ];
 
 export function flightStatus(text: string | undefined, lang: Lang): string {

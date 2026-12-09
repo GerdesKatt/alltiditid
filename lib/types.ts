@@ -38,6 +38,10 @@ export type Departure = {
   /** Delhållplats i en sammanslagen tavla, t.ex. "Drottningtorget" under Göteborg C. */
   stopLabel?: string;
   deviation?: string;
+  /** Anropsstyrd tur: måste beställas i förväg (bolagets text). */
+  booking?: string;
+  /** Prognosen är preliminär (Trafikverket EstimatedTimeIsPreliminary). */
+  prelim?: boolean;
   /** Trängsel ombord just nu, för de län som skickar det (GTFS Realtime). */
   occupancy?: 'seats' | 'few' | 'full';
   viaStops?: string[];
@@ -100,6 +104,11 @@ export type Flight = {
   terminal?: string;
   gate?: string;
   gateText?: string;
+  /** Swedavias engelska status- och gatetext. */
+  statusTextEn?: string;
+  gateTextEn?: string;
+  /** Bagageband för ankomster. */
+  belt?: string;
   checkIn?: string;
   codeshare?: string[];
   remarks?: string[];
