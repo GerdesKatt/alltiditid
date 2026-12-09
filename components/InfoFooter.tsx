@@ -411,6 +411,23 @@ export default function InfoFooter({ activeTab, onTabChange, onChangeAnalyticsCh
     >
       {/* Sidfoten väger lätt: en rad länkar. Texterna öppnas i ett blad, så att sidan inte växer nedåt. */}
       <nav aria-label={t('Om tjänsten', 'About the service')} style={{ display: 'flex', columnGap: '18px', flexWrap: 'wrap' }}>
+        {/* All störningsinfo på en egen sida (Nils 9 dec 2026). En vanlig länk, inget blad. */}
+        <a
+          href="/storningar"
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            minHeight: '44px',
+            padding: '0 2px',
+            color: colors.textDim,
+            fontSize: 'var(--fs-2)',
+            fontWeight: 700,
+            textDecoration: 'underline',
+            textUnderlineOffset: '3px',
+          }}
+        >
+          {t('Alla störningar', 'All disruptions')}
+        </a>
         {TABS.map((tab) => (
           <button
             key={tab.key}

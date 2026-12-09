@@ -10,6 +10,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   return [
     { url: `${SITE}/`, changeFrequency: 'daily', priority: 1 },
     { url: `${SITE}/hallplatser`, changeFrequency: 'weekly', priority: 0.6 },
+    { url: `${SITE}/storningar`, changeFrequency: 'hourly', priority: 0.7 },
     ...CITY_PAGES.map((c) => ({
       url: `${SITE}/avgangar/${c.slug}`,
       changeFrequency: 'weekly' as const,
