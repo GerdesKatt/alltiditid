@@ -96,3 +96,25 @@ test('störningstexter på reseplanerarens delar', () => {
   assert.equal(out.legs[4].notes, undefined);
   assert.equal(legNotes(trip, [], { now: NOW }), trip);
 });
+
+test('störningstexter: stängd busshållplats i stan hamnar inte på tåget, och samma rubrik visas en gång', () => {
+  const P = (name, time) => ({ name, time, date: '2026-12-09' });
+  const trip = {
+    depDate: '2026-12-09',
+    legs: [
+      { kind: 'ride', mode: 'train', line: 'Tåg 1504', agency: 'Skånetrafiken', from: P('Lund Centralstation', '09:10'), to: P('Helsingborg Centralstation', '10:00'), minutes: 50 },
+      { kind: 'ride', mode: 'bus', line: 'Buss SE 10', agency: 'Skånetrafiken', from: P('Helsingborg Centralstation', '10:10'), to: P('Örkelljunga busstation', '11:00'), minutes: 50 },
+    ],
+  };
+  const sk = (id, title, text) => ({ id, from: 'Skånetrafiken', region: 'Skåne', title, text, lines: [], stops: [], phase: 'now', severity: 2 });
+  const items = [
+    sk('1', 'Stängd hållplats', 'Hållplats Helsingborg Rådhuset är stängd.'),
+    sk('2', 'Stängd hållplats', 'Lund Botulfsplatsen stängd på grund av arbete.'),
+    sk('3', 'Stängd hållplats', 'Helsingborg C läge B är stängd.'),
+    sk('4', 'Stängd hållplats', 'Helsingborg C läge C är stängd.'),
+    sk('5', 'Spårarbete', 'Inga tåg mellan Lund C och Helsingborg C.'),
+  ];
+  const out = legNotes(trip, items, { now: NOW });
+  assert.deepEqual(out.legs[0].notes.map((n) => n.text), ['Spårarbete']);
+  assert.deepEqual(out.legs[1].notes.map((n) => n.text), ['Stängd hållplats']);
+});
