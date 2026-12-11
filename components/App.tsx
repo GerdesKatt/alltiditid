@@ -746,7 +746,10 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
   const filtered = departures.filter((d) => {
     const expected = parseLocal(d.expectedAt);
     // Tåg som står kvar efter sin tid ligger kvar tills Trafikverket säger att de gått.
-    if (!d.pending && expected !== null && expected < now - DEPARTED_GRACE_MS) {
+    // Ett tåg ligger kvar två minuter efter sin tid i stället för en, så att det inte blinkar bort
+    // innan nästa hämtning hinner märka det "Inväntar avgång" (Nils 11 dec 2026).
+    const grace = d.trainNumber && (d.transportMode === 'train' || d.transportMode === 'commuter') ? 2 * DEPARTED_GRACE_MS : DEPARTED_GRACE_MS;
+    if (!d.pending && expected !== null && expected < now - grace) {
       return false;
     }
 

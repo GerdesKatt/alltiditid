@@ -572,6 +572,9 @@ async function fetchTrafikverketStationUpdates(
         // Signerad avvikelse i minuter: negativ när tåget går eller kommer tidigt.
         offsetMinutes: diff !== null ? diff : 0,
         cancelled: Boolean(ann.Canceled),
+        // Har gått (faktisk tid finns), och när det väntas: så att ett sent tåg står kvar tills det gått.
+        departed: Boolean(ann.TimeAtLocation),
+        expectedLocal: estIso ? swedishDateTime(estIso) : advLocal,
         // En buss går inte från ett spår: spåret visas inte.
         track: ann.TrackAtLocation && !notes.bus ? String(ann.TrackAtLocation).trim() : '',
         deviation: deviationText,
@@ -1209,6 +1212,19 @@ function applyTrafikverket(departure, tvUpdates, trainNumberCandidates) {
     result._deviationFrom = 'Trafikverket';
   }
   if (match.prelim && result.status === 'delayed') result.prelim = true;
+  // Tåget har inte gått fast tiden passerat (Nils 11 dec 2026: 1024 i Lund, ny tid 08:24,
+  // försvann från tavlan 08:20): raden står kvar och säger "Inväntar avgång" tills
+  // Trafikverket rapporterar att det gått, högst 30 min efter senaste väntade tid.
+  if (!match.departed && !match.cancelled && result.status !== 'cancelled' && match.expectedLocal) {
+    const nowLocal = swedishDateTime(new Date().toISOString());
+    const over = minutesBetweenLocal(match.expectedLocal, nowLocal);
+    if (over !== null && over >= 1 && over <= 30) {
+      result.pending = true;
+      if (!/Inväntar avgång|Ny tid saknas/.test(result.deviation || '')) {
+        result.deviation = ['Inväntar avgång', result.deviation].filter(Boolean).join(' • ');
+      }
+    }
+  }
   if (match.via && match.via.length && !(result.viaStops && result.viaStops.length)) result.viaStops = match.via;
   return result;
 }
