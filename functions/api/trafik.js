@@ -2524,8 +2524,11 @@ async function findPlaceAs(to, { rr, env, context, near = null }) {
  * 08:41 och 9 min). För högst två resor med lång väntan: ett anrop "framme vid bytet senast
  * avgång minus 9 min" från samma start, och den senaste som går ersätter början av resan.
  */
-/** Närmare än så är hållplatsen där man står: inget "härifrån går inget". */
-const FAR_START_MIN_METERS = 400;
+/**
+ * Närmare än så är hållplatsen där man står (Hässleholm C, 0 m): ingen rad alls.
+ * Gränsen för "härifrån går inget" (1 000 m, Nils 11 dec 2026) ligger i JourneyPlan.tsx.
+ */
+const FAR_START_MIN_METERS = 150;
 
 async function tightenChanges(trips, origin, rr, clean) {
   if (!origin || !Array.isArray(trips) || trips.length === 0) return trips;
@@ -2750,11 +2753,11 @@ async function handlePlan(request, keys, context) {
     }
   }
   // På landet: ingen hållplats inom gångavstånd från positionen. Planera från närmaste hållplats
-  // inom 10 km och säg hur långt bort den ligger, i stället för "ingen resa".
+  // inom 20 km (fem försök) och säg hur långt bort den ligger, i stället för "ingen resa".
   let farStart = null;
   if (trips.length === 0 && fromCoord) {
     try {
-      const near = await rr(`location.nearbystops?originCoordLat=${lat.toFixed(4)}&originCoordLong=${lon.toFixed(4)}&r=10000&maxNo=3`);
+      const near = await rr(`location.nearbystops?originCoordLat=${lat.toFixed(4)}&originCoordLong=${lon.toFixed(4)}&r=20000&maxNo=5`);
       const list = Array.isArray(near.stopLocationOrCoordLocation)
         ? near.stopLocationOrCoordLocation.map((i) => i && i.StopLocation).filter((x) => x && x.extId)
         : [];
