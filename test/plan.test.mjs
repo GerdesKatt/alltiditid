@@ -235,3 +235,19 @@ test('sista promenaden till ett område får målets namn, inte koordinater', ()
   assert.equal(isCoordName('Liljeholmen'), false);
   assert.equal(isCoordName('Gamla vägen 12, Sjöbo'), false);
 });
+
+test('latestOfSameRide: tre tåg till samma buss 511 blir det senaste (Lund C–Örkelljunga)', async () => {
+  const { latestOfSameRide } = await import('../lib/plan.mjs');
+  const P = (name, time) => ({ name, time, date: '2026-12-11' });
+  const ride = (line, from, to) => ({ kind: 'ride', mode: 'bus', line, from, to, minutes: 10 });
+  const trip = (dep, legs, extra = {}) => ({ dep, arr: '09:57', depDate: '2026-12-11', changes: legs.length - 1, legs, ...extra });
+  const bus = () => ride('Regionbuss 511', P('Hässleholm C', '09:23'), P('Örkelljunga Hjälmsjö', '09:57'));
+  const a = trip('07:49', [ride('Pågatåg 1208', P('Lund C', '07:49'), P('Hässleholm C', '08:40')), bus()]);
+  const b = trip('07:54', [ride('Öresundståg 1022', P('Lund C', '07:54'), P('Helsingborg C', '08:30')), ride('Buss SE 10', P('Helsingborg C', '08:37'), P('Örkelljunga', '09:35'))]);
+  const c = trip('08:11', [ride('Öresundståg 1024', P('Lund C', '08:11'), P('Hässleholm C', '08:44')), bus()]);
+  const d = trip('08:41', [ride('Öresundståg 1028', P('Lund C', '08:41'), P('Hässleholm C', '09:14')), bus()]);
+  assert.deepEqual(latestOfSameRide([a, b, c, d]).map((t) => t.dep), ['07:54', '08:41']);
+  // En resa som inte går att hinna ger plats för en som går.
+  const dx = { ...d, unreachable: true };
+  assert.deepEqual(latestOfSameRide([a, c, dx]).map((t) => t.dep), ['08:11']);
+});

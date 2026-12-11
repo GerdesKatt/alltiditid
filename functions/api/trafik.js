@@ -14,7 +14,7 @@ import { SWEDISH_PORT_PREFIX, realtimeLocodes, searchSwedishPorts, swedishFerryB
 import { stopsAfter } from '../../lib/transferMatch.mjs';
 import { searchCoachOperators } from '../../lib/coachOperators.mjs';
 import { pickSearchHits, rankSearchHits, stationBase } from '../../lib/searchHits.mjs';
-import { destinationCandidates, longFirstWalk, mapTrips, mergeStarts, minusMinutes, nameEnds, pickDestination, withStartWalk } from '../../lib/plan.mjs';
+import { destinationCandidates, latestOfSameRide, longFirstWalk, mapTrips, mergeStarts, minusMinutes, nameEnds, pickDestination, withStartWalk } from '../../lib/plan.mjs';
 import { stockholmClock, stockholmDay } from '../../lib/sweTime.mjs';
 import { SURE, geoapifyPlaces, kmBetween, photonPlaces, placeScore, rankPlaces, splitAddress } from '../../lib/places.mjs';
 import { findInShard, shardKey } from '../../lib/addressBook.mjs';
@@ -2533,7 +2533,7 @@ async function handlePlan(request, keys, context) {
   const origin = typedFrom ? `t${encodeURIComponent(foldPlace(typedFrom))}` : fromCoord ? `c${lat.toFixed(3)},${lon.toFixed(3)}` : `s${fromId}`;
   const target = chosen ? (chosen.kind === 'stop' ? `id${chosen.id}` : `c${chosen.lat.toFixed(4)},${chosen.lon.toFixed(4)}`) : to.toLowerCase();
   const cacheKey = new Request(
-    `https://cache.alltiditid.se/plan-v5/${origin}/${encodeURIComponent(target)}/${date || 'idag'}/${time || 'nu'}/${ticket ? 'biljett' : arrive ? 'framme' : 'avgang'}`
+    `https://cache.alltiditid.se/plan-v6/${origin}/${encodeURIComponent(target)}/${date || 'idag'}/${time || 'nu'}/${ticket ? 'biljett' : arrive ? 'framme' : 'avgang'}`
   );
   const cached = await cacheGet(cacheKey);
   if (cached) {
@@ -2607,7 +2607,25 @@ async function handlePlan(request, keys, context) {
   const destPart = dest.kind === 'stop' ? `destId=${dest.id}` : `destCoordLat=${dest.lat}&destCoordLong=${dest.lon}`;
   const originPart = (id) =>
     fromCoord ? `originCoordLat=${lat.toFixed(5)}&originCoordLong=${lon.toFixed(5)}` : `originId=${id}`;
-  const tripFrom = async (id) => mapTrips(await rr(`trip?${originPart(id)}&${destPart}${when}&${ticket ? 'numB=4&numF=1' : 'numF=4'}&passlist=0`), { clean: (n) => cleanPlaceName(n) || n });
+  const clean = (n) => cleanPlaceName(n) || n;
+  // Sex resor från ResRobot, sedan bort med de som bara väntar in samma sista buss eller tåg
+  // (latestOfSameRide). Blir det färre än fyra kvar: en sida till med senare resor (scrF).
+  const SHOW = 4;
+  const tripsFor = async (origin) => {
+    const raw = await rr(`trip?${origin}&${destPart}${when}&${ticket ? 'numB=4&numF=1' : 'numF=6'}&passlist=0`);
+    if (ticket) return mapTrips(raw, { clean });
+    let list = latestOfSameRide(mapTrips(raw, { max: 6, clean }));
+    if (list.length < SHOW && !arrive && raw && raw.scrF) {
+      try {
+        const more = await rr(`trip?${origin}&${destPart}&context=${encodeURIComponent(raw.scrF)}&numF=6&passlist=0`);
+        list = latestOfSameRide([...list, ...mapTrips(more, { max: 6, clean })]);
+      } catch {
+        // Då räcker de vi har.
+      }
+    }
+    return list.slice(0, SHOW);
+  };
+  const tripFrom = (id) => tripsFor(originPart(id));
 
   let trips = [];
   try {
@@ -2634,7 +2652,7 @@ async function handlePlan(request, keys, context) {
         ? near.stopLocationOrCoordLocation.map((i) => i && i.StopLocation).filter((x) => x && x.extId)
         : [];
       for (const st of list) {
-        const t = mapTrips(await rr(`trip?originId=${st.extId}&${destPart}${when}&${ticket ? 'numB=4&numF=1' : 'numF=4'}&passlist=0`), { clean: (n) => cleanPlaceName(n) || n });
+        const t = await tripsFor(`originId=${st.extId}`);
         if (t.length) {
           trips = t;
           farStart = {
