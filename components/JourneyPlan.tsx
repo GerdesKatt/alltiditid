@@ -46,6 +46,9 @@ type Plan = {
 type PlanNext = { origin: string; dest: string; date: string; time: string; from?: string; to?: string };
 /** Så många resor till hämtar "Fler resor" (Nils 11 dec 2026). */
 const MORE_STEP = 6;
+/** Från så långt bort är det "härifrån går inget" + skjuts/taxi (Nils 11 dec 2026: 1 000 m, på landet går man en bit). */
+const FAR_START_METERS = 1000;
+const kmText = (m: number, sep: string) => (m / 1000).toFixed(1).replace('.', sep);
 
 type Props = {
   /** Det man skrev under "Vart ska du?". */
@@ -695,15 +698,22 @@ export default function JourneyPlan({ goal, place, onPlace, fromId, fromName, st
               </button>
             ) : null}
             </div>
-            {plan.farStart ? (
+            {plan.farStart && plan.farStart.meters >= FAR_START_METERS ? (
               <p style={{ margin: '10px 0 4px', fontSize: 'var(--fs-2)', color: colors.textSoft, lineHeight: 1.5 }}>
                 {t(
-                  `Härifrån går inget. Från ${plan.farStart.name}, ${(plan.farStart.meters / 1000).toFixed(1).replace('.', ',')} km bort, kommer du hela vägen. Resorna nedan går därifrån.`,
-                  `Nothing leaves from here. From ${plan.farStart.name}, ${(plan.farStart.meters / 1000).toFixed(1)} km away, you can go all the way. The trips below start there.`
+                  `Härifrån går inget. Närmaste hållplats med resor hela vägen är ${plan.farStart.name}, ${kmText(plan.farStart.meters, ',')} km bort. Gå, cykla eller ta skjuts dit, resorna nedan går därifrån.`,
+                  `Nothing leaves from here. The nearest stop with trips all the way is ${plan.farStart.name}, ${kmText(plan.farStart.meters, '.')} km away. Walk, cycle or get a lift there; the trips below start there.`
+                )}
+              </p>
+            ) : plan.farStart ? (
+              <p style={{ margin: '10px 0 4px', fontSize: 'var(--fs-2)', color: colors.textSoft, lineHeight: 1.5 }}>
+                {t(
+                  `Resorna går från ${plan.farStart.name}, ${plan.farStart.meters} m bort.`,
+                  `The trips leave from ${plan.farStart.name}, ${plan.farStart.meters} m away.`
                 )}
               </p>
             ) : null}
-            {plan.farStart && lastPos ? <StrandedTips lat={lastPos.lat} lon={lastPos.lon} /> : null}
+            {plan.farStart && plan.farStart.meters >= FAR_START_METERS && lastPos ? <StrandedTips lat={lastPos.lat} lon={lastPos.lon} /> : null}
             {plan.sure === false ? (
               <div style={{ margin: '10px 0 4px' }}>
                 <p style={{ margin: '0 0 6px', fontSize: 'var(--fs-2)', color: colors.amber }}>
