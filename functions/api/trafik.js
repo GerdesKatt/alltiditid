@@ -2583,7 +2583,7 @@ async function handlePlan(request, keys, context) {
   if (to.length < 2) return jsonResponse({ error: 'Skriv vart du ska.' }, 400);
   if (!fromCoord && !/^\d{6,12}$/.test(fromId) && typedFrom.length < 2) return jsonResponse({ error: 'Skriv var du startar.' }, 400);
   const cacheKey = new Request(
-    `https://cache.alltiditid.se/plan-v7/${origin}/${encodeURIComponent(target)}/${date || 'idag'}/${time || 'nu'}/${ticket ? 'biljett' : arrive ? 'framme' : 'avgang'}`
+    `https://cache.alltiditid.se/plan-v8/${origin}/${encodeURIComponent(target)}/${date || 'idag'}/${time || 'nu'}/${ticket ? 'biljett' : arrive ? 'framme' : 'avgang'}`
   );
   const cached = await cacheGet(cacheKey);
   if (cached) {
@@ -2654,7 +2654,8 @@ async function handlePlan(request, keys, context) {
   const clean = (n) => cleanPlaceName(n) || n;
   // Sex resor från ResRobot, sedan bort med de som bara väntar in samma sista buss eller tåg
   // (latestOfSameRide). Blir det färre än fyra kvar: en sida till med senare resor (scrF).
-  const SHOW = 4;
+  // Sex syns från början, och "Fler resor" hämtar sex till (Nils 11 dec 2026).
+  const SHOW = 6;
   // Starten som gav resorna, till "Fler resor".
   let usedOrigin = '';
   const tripsFor = async (origin) => {
@@ -2662,7 +2663,7 @@ async function handlePlan(request, keys, context) {
     const raw = await rr(`trip?${origin}&${destPart}${when}&${ticket ? 'numB=4&numF=1' : 'numF=6'}&passlist=0`);
     if (ticket) return mapTrips(raw, { clean });
     let list = latestOfSameRide(mapTrips(raw, { max: 6, clean }));
-    if (list.length < SHOW && !arrive && raw && raw.scrF) {
+    if (list.length < 4 && !arrive && raw && raw.scrF) {
       try {
         const more = await rr(`trip?${origin}&${destPart}&context=${encodeURIComponent(raw.scrF)}&numF=6&passlist=0`);
         list = latestOfSameRide([...list, ...mapTrips(more, { max: 6, clean })]);
