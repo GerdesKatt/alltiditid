@@ -511,6 +511,8 @@ async function fetchTrafikverketStationUpdates(
     <INCLUDE>Deviation</INCLUDE>
     <INCLUDE>ActivityType</INCLUDE>
     <INCLUDE>Deleted</INCLUDE>
+    <INCLUDE>ToLocation</INCLUDE>
+    <INCLUDE>FromLocation</INCLUDE>
     ${NOTE_FIELDS.map((f) => `<INCLUDE>${f}</INCLUDE>`).join('')}
     __EXTRA__
   </QUERY>
@@ -551,7 +553,17 @@ async function fetchTrafikverketStationUpdates(
           .filter(Boolean),
       ].join(' • ');
 
+      // Slutstationen som Trafikverket (och stationens skylt) säger: "Köpenhamn H", inte
+      // Trafiklabs "Østerport"; "Göteborg C", inte "Ängelholm" (Nils 11 dec 2026, Lund C).
+      const endList = (activityType === 'arrivals' ? ann.FromLocation : ann.ToLocation) || [];
+      const ends = (Array.isArray(endList) ? endList : [endList])
+        .slice()
+        .sort((a, b) => (Number(a && a.Order) || 0) - (Number(b && b.Order) || 0))
+        .map((l) => nameOf(String((l && l.LocationName) || '').trim()))
+        .filter(Boolean);
       updatesMap.set(`${ident}|${advLocal}`, {
+        ident,
+        ...(ends.length ? { end: ends[ends.length - 1] } : {}),
         // Trafikverket följer alla tåg i realtid. EstimatedTimeAtLocation finns bara
         // när tåget avviker, så en matchad annonsering utan prognos betyder "i tid".
         hasRealtime: true,
@@ -1144,6 +1156,16 @@ function applyTrafikverket(departure, tvUpdates, trainNumberCandidates) {
   if (!match) return departure;
 
   const result = { ...departure };
+  // Tågnumret som står på stationens skylt. Trafiklab ger Öresundstågen linjenummer (803, 805)
+  // och tågnumret bara som technical_number; Trafikverket matchade på det (Nils 11 dec 2026).
+  // Bara fjärr- och regionaltåg: pendeltåg (SL 43) behåller sitt linjenummer.
+  if (departure.transportMode === 'train' && match.ident && /^\d{1,6}$/.test(match.ident) && String(departure.trainNumber || '') !== match.ident) {
+    const old = String(departure.trainNumber || '').trim();
+    result.trainNumber = match.ident;
+    const line = String(departure.line || '');
+    result.line = old && new RegExp(`\\b${old}$`).test(line) ? line.replace(new RegExp(`\\b${old}$`), match.ident) : `${line.replace(/\s+\d+$/, '') || 'Tåg'} ${match.ident}`;
+  }
+  if (match.end && departure.transportMode === 'train') result.destination = match.end;
   if (match.cancelled) {
     result.status = 'cancelled';
     result.newTime = '';
