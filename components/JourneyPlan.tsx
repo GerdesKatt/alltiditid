@@ -695,7 +695,7 @@ export default function JourneyPlan({ goal, place, onPlace, fromId, fromName, st
               </button>
             ) : null}
             </div>
-            {plan.farStart ? (
+            {plan.farStart && plan.farStart.meters >= 400 ? (
               <p style={{ margin: '10px 0 4px', fontSize: 'var(--fs-2)', color: colors.textSoft, lineHeight: 1.5 }}>
                 {t(
                   `Härifrån går inget. Från ${plan.farStart.name}, ${(plan.farStart.meters / 1000).toFixed(1).replace('.', ',')} km bort, kommer du hela vägen. Resorna nedan går därifrån.`,
@@ -703,7 +703,7 @@ export default function JourneyPlan({ goal, place, onPlace, fromId, fromName, st
                 )}
               </p>
             ) : null}
-            {plan.farStart && lastPos ? <StrandedTips lat={lastPos.lat} lon={lastPos.lon} /> : null}
+            {plan.farStart && plan.farStart.meters >= 400 && lastPos ? <StrandedTips lat={lastPos.lat} lon={lastPos.lon} /> : null}
             {plan.sure === false ? (
               <div style={{ margin: '10px 0 4px' }}>
                 <p style={{ margin: '0 0 6px', fontSize: 'var(--fs-2)', color: colors.amber }}>

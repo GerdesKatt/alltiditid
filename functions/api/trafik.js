@@ -2524,6 +2524,9 @@ async function findPlaceAs(to, { rr, env, context, near = null }) {
  * 08:41 och 9 min). För högst två resor med lång väntan: ett anrop "framme vid bytet senast
  * avgång minus 9 min" från samma start, och den senaste som går ersätter början av resan.
  */
+/** Närmare än så är hållplatsen där man står: inget "härifrån går inget". */
+const FAR_START_MIN_METERS = 400;
+
 async function tightenChanges(trips, origin, rr, clean) {
   if (!origin || !Array.isArray(trips) || trips.length === 0) return trips;
   const jobs = [];
@@ -2759,10 +2762,9 @@ async function handlePlan(request, keys, context) {
         const t = await tripsFor(`originId=${st.extId}`);
         if (t.length) {
           trips = t;
-          farStart = {
-            name: tidyStopName(st.name),
-            meters: Number.isFinite(Number(st.dist)) ? Math.round(Number(st.dist)) : Math.round(distanceMeters(lat, lon, Number(st.lat), Number(st.lon))),
-          };
+          const meters = Number.isFinite(Number(st.dist)) ? Math.round(Number(st.dist)) : Math.round(distanceMeters(lat, lon, Number(st.lat), Number(st.lon)));
+          // Hållplatsen man står vid (Hässleholm C, 0 m) är ingen "härifrån går inget" (Nils 11 dec 2026).
+          if (meters >= FAR_START_MIN_METERS) farStart = { name: tidyStopName(st.name), meters };
           break;
         }
       }
