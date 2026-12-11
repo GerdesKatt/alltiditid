@@ -251,3 +251,42 @@ test('latestOfSameRide: tre tåg till samma buss 511 blir det senaste (Lund C–
   const dx = { ...d, unreachable: true };
   assert.deepEqual(latestOfSameRide([a, c, dx]).map((t) => t.dep), ['08:11']);
 });
+
+test('Fler resor: svaret har next, och more hämtar sex efter den sista', async () => {
+  const { laterFrom, appendTrips, safeEnd } = await import('../lib/plan.mjs');
+  const urls = [];
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    urls.push(u);
+    if (u.includes('/location.name?input=Karlstad')) {
+      return new Response(JSON.stringify({ stopLocationOrCoordLocation: [{ StopLocation: { extId: '740000006', name: 'Karlstad Centralstation' } }] }));
+    }
+    if (u.includes('/trip?')) return new Response(JSON.stringify({ Trip: [karlstadTrip] }));
+    return new Response('{}', { status: 404 });
+  };
+  const post = (body) =>
+    onRequest({
+      request: new Request('https://alltiditid.se/api/trafik?action=plan', { method: 'POST', body: JSON.stringify(body) }),
+      env: { TRAFIKLAB_RESROBOT_KEY: 'rr' },
+      waitUntil() {},
+    });
+  const first = await (await post({ to: 'Karlstad', fromId: '740098001', fromName: 'Herrängens gård' })).json();
+  // Första bussen 17:06 är den sista resans början: nästa sökning börjar 17:07.
+  assert.deepEqual(first.next, { origin: 'originId=740098001', dest: 'destId=740000006', from: '', to: 'Karlstad Centralstation', date: '2026-11-26', time: '17:07' });
+  urls.length = 0;
+  const more = await post({ more: first.next });
+  assert.equal(more.status, 200);
+  const page = await more.json();
+  assert.equal(page.trips.length, 1);
+  const trip = urls.find((u) => u.includes('/trip?'));
+  assert.ok(trip.includes('originId=740098001&destId=740000006&date=2026-11-26&time=17:07&numF=6'));
+  assert.ok(!urls.some((u) => u.includes('location.name')), 'inga nya platssökningar');
+  // Bara serverns egna former tas emot.
+  assert.equal((await post({ more: { ...first.next, origin: 'originId=1&accessId=x' } })).status, 400);
+  assert.equal(safeEnd('destCoordLat=59.3&destCoordLong=18.06', 'dest'), 'destCoordLat=59.3&destCoordLong=18.06');
+  assert.equal(safeEnd('destId=740000006&x=1', 'dest'), '');
+  // Över midnatt.
+  assert.deepEqual(laterFrom([{ depDate: '2026-12-11', legs: [{ kind: 'ride', from: { time: '23:59', date: '2026-12-11' } }] }]), { date: '2026-12-12', time: '00:00' });
+  // Samma resa två gånger blir en.
+  assert.equal(appendTrips(page.trips, page.trips).length, 1);
+});
