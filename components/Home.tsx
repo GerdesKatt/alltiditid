@@ -18,7 +18,7 @@ import { REGIONS } from '../lib/regions';
 
 /** Tre stora stationer för den som är ny och inte har delat position: något att se direkt. */
 const BIG_STATIONS: StopOption[] = REGIONS[0].stations.slice(0, 3);
-import { loadHomeMode, MODE_CHOICES, storeHomeMode } from '../lib/modeMemory';
+import { loadHomeMode, MODE_CHOICES, modeMatches, storeHomeMode } from '../lib/modeMemory';
 
 type Nearby = StopOption & { distance: number; modes?: string[] };
 
@@ -717,7 +717,7 @@ function StopRow({
   // En rad per linje och riktning, med nästa avgång: så ser man åt vilket håll hållplatsen går.
   const seen = new Set<string>();
   const next = (deps || [])
-    .filter((d) => mode === 'all' || d.transportMode === mode)
+    .filter((d) => modeMatches(d, mode))
     .filter((d) => {
       // Från Hem hinner man inte en avgång som går nu: visa den som går om minst en minut.
       const at = parseLocal(d.expectedAt);
@@ -761,7 +761,7 @@ function StopRow({
   }, [modesHere?.join()]);
 
   // Ett annat trafikslag är valt och inget av det går härifrån: hållplatsen tar ingen plats.
-  if (mode !== 'all' && deps && !deps.some((d) => d.transportMode === mode)) return null;
+  if (mode !== 'all' && deps && !deps.some((d) => modeMatches(d, mode))) return null;
 
   return (
     // Knappen heter bara som hållplatsen; avgångarna är en egen lista som läses rad för rad

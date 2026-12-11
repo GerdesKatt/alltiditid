@@ -70,3 +70,15 @@ export function storeHomeMode(mode: TransportMode): void {
     // Valet gäller tills sidan laddas om.
   }
 }
+
+/**
+ * Hör avgången till det valda trafikslaget? "Tåg" är alla tåg som står på stationens skylt:
+ * också Pågatåg, Krösatåg och andra regionala tåg som Trafiklab kallar pendeltåg (Nils 11 dec
+ * 2026, Lund C: "Bara tåg" gömde fem Pågatåg). SL:s och Västtrafiks pendeltåg står bara under Pendel.
+ */
+export function modeMatches(d: { transportMode?: string; line?: string; operator?: string }, mode: TransportMode): boolean {
+  if (mode === 'all' || d.transportMode === mode) return true;
+  if (mode !== 'train' || d.transportMode !== 'commuter') return false;
+  const text = `${d.line || ''} ${d.operator || ''}`.toLowerCase();
+  return !/pendel|(^|\s)sl(\s|$)|storstockholm/.test(text);
+}

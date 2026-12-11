@@ -23,7 +23,7 @@ import SheetBackdrop from './SheetBackdrop';
 import { colors, textInput } from './styles';
 import ModeTabs, { type AppTab, type MenuKey } from './ModeTabs';
 import { withTransition } from '../lib/motion';
-import { loadModeFor, MODE_CHOICES, storeModeFor } from '../lib/modeMemory';
+import { loadModeFor, MODE_CHOICES, modeMatches, storeModeFor } from '../lib/modeMemory';
 import { loadLastBoard, saveLastBoard } from '../lib/lastBoard';
 import { fuzzyStops } from '../lib/fuzzyStops.mjs';
 import { goesToStop, pickNextDeparture } from '../lib/nextPick.mjs';
@@ -750,7 +750,7 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
       return false;
     }
 
-    if (mode !== 'all' && d.transportMode !== mode) {
+    if (!modeMatches(d, mode)) {
       return false;
     }
 
@@ -1090,7 +1090,7 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
       // Ett tåg mot stationen man står på (slutar här) är aldrig svaret.
       if (goesToStop(d.destination, ownStopNames)) return false;
       // Samma trafikslag som tavlan visar.
-      if (mode !== 'all' && d.transportMode !== mode) return false;
+      if (!modeMatches(d, mode)) return false;
       // En avgång som går nu hinner man inte: minst en minut kvar.
       if (walkMin === null) return at >= now + 60_000;
       return walkVerdict(Math.floor((at - now) / 60000), walkMin, platformMinutes(d.transportMode)).kind !== 'missed';
@@ -1802,7 +1802,7 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
         hiddenByMode={
           mode === 'all'
             ? 0
-            : departures.filter((d) => d.transportMode !== mode && (d.pending || (parseLocal(d.expectedAt) ?? 0) >= now - DEPARTED_GRACE_MS)).length
+            : departures.filter((d) => !modeMatches(d, mode) && (d.pending || (parseLocal(d.expectedAt) ?? 0) >= now - DEPARTED_GRACE_MS)).length
         }
         disruptions={disruptions}
         loading={loading}
