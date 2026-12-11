@@ -14,7 +14,7 @@ import { SWEDISH_PORT_PREFIX, realtimeLocodes, searchSwedishPorts, swedishFerryB
 import { stopsAfter } from '../../lib/transferMatch.mjs';
 import { searchCoachOperators } from '../../lib/coachOperators.mjs';
 import { pickSearchHits, rankSearchHits, stationBase } from '../../lib/searchHits.mjs';
-import { destinationCandidates, laterFrom, latestOfSameRide, longFirstWalk, mapTrips, mergeStarts, minusMinutes, nameEnds, pickDestination, safeEnd, withStartWalk } from '../../lib/plan.mjs';
+import { destinationCandidates, laterFrom, latestOfSameRide, longFirstWalk, longWait, withLaterStart, mapTrips, mergeStarts, minusMinutes, nameEnds, pickDestination, safeEnd, withStartWalk } from '../../lib/plan.mjs';
 import { stockholmClock, stockholmDay } from '../../lib/sweTime.mjs';
 import { SURE, geoapifyPlaces, kmBetween, photonPlaces, placeScore, rankPlaces, splitAddress } from '../../lib/places.mjs';
 import { findInShard, shardKey } from '../../lib/addressBook.mjs';
@@ -2496,6 +2496,39 @@ async function findPlaceAs(to, { rr, env, context, near = null }) {
   return { best, sure: Boolean(ranked[0] && ranked[0].score >= SURE), ranked, failed };
 }
 
+/**
+ * Bytestid som trafikbolaget (Nils 11 dec 2026): ResRobot kräver ibland längre byte än 9 min
+ * och ger då ett tidigare tåg och lång väntan (Lund C 08:11, 39 min i Hässleholm, i stället för
+ * 08:41 och 9 min). För högst två resor med lång väntan: ett anrop "framme vid bytet senast
+ * avgång minus 9 min" från samma start, och den senaste som går ersätter början av resan.
+ */
+async function tightenChanges(trips, origin, rr, clean) {
+  if (!origin || !Array.isArray(trips) || trips.length === 0) return trips;
+  const jobs = [];
+  for (let i = 0; i < trips.length && jobs.length < 2; i++) {
+    const info = longWait(trips[i]);
+    if (info && /^\d{6,12}$/.test(info.stop.id)) jobs.push({ i, info });
+  }
+  if (jobs.length === 0) return trips;
+  const out = [...trips];
+  await Promise.all(
+    jobs.map(async ({ i, info }) => {
+      try {
+        const raw = await rr(`trip?${origin}&destId=${info.stop.id}&date=${info.latest.date}&time=${info.latest.time}&searchForArrival=1&passlist=0`);
+        let best = null;
+        for (const prefix of mapTrips(raw, { max: 6, clean })) {
+          const t = withLaterStart(trips[i], info, prefix);
+          if (t && !t.unreachable && (!best || `${t.depDate} ${t.dep}` > `${best.depDate} ${best.dep}`)) best = t;
+        }
+        if (best) out[i] = best;
+      } catch {
+        // Då står ResRobots resa kvar.
+      }
+    })
+  );
+  return latestOfSameRide(out).sort((a, b) => `${a.depDate} ${a.dep}`.localeCompare(`${b.depDate} ${b.dep}`));
+}
+
 async function handlePlan(request, keys, context) {
   if (request.method !== 'POST') {
     return jsonResponse({ error: 'Använd POST.' }, 405, { Allow: 'POST' });
@@ -2545,7 +2578,7 @@ async function handlePlan(request, keys, context) {
     const mDate = /^\d{4}-\d{2}-\d{2}$/.test(String(moreReq.date)) ? String(moreReq.date) : '';
     const mTime = /^\d{2}:\d{2}$/.test(String(moreReq.time)) ? String(moreReq.time) : '';
     if (!o || !d || !mDate || !mTime) return jsonResponse({ error: 'Kunde inte hämta fler resor.' }, 400);
-    const moreKey = new Request(`https://cache.alltiditid.se/plan-fler-v1/${encodeURIComponent(o)}/${encodeURIComponent(d)}/${mDate}/${mTime}`);
+    const moreKey = new Request(`https://cache.alltiditid.se/plan-fler-v2/${encodeURIComponent(o)}/${encodeURIComponent(d)}/${mDate}/${mTime}`);
     const hit = await cacheGet(moreKey);
     if (hit) {
       try {
@@ -2563,6 +2596,7 @@ async function handlePlan(request, keys, context) {
     } catch {
       return jsonResponse({ error: 'Kunde inte hämta fler resor just nu.' }, 502);
     }
+    more = await tightenChanges(more, o, rr, (n) => cleanPlaceName(n) || n);
     more = nameEnds(more, { from: String(moreReq.from || '').slice(0, 100), to: String(moreReq.to || '').slice(0, 100) });
     try {
       const ops = Array.from(new Set(more.flatMap((tr) => tr.legs.filter((l) => l.kind === 'ride').map((l) => gtfsOperator({ name: l.operator || l.agency || '' })))));
@@ -2583,7 +2617,7 @@ async function handlePlan(request, keys, context) {
   if (to.length < 2) return jsonResponse({ error: 'Skriv vart du ska.' }, 400);
   if (!fromCoord && !/^\d{6,12}$/.test(fromId) && typedFrom.length < 2) return jsonResponse({ error: 'Skriv var du startar.' }, 400);
   const cacheKey = new Request(
-    `https://cache.alltiditid.se/plan-v8/${origin}/${encodeURIComponent(target)}/${date || 'idag'}/${time || 'nu'}/${ticket ? 'biljett' : arrive ? 'framme' : 'avgang'}`
+    `https://cache.alltiditid.se/plan-v9/${origin}/${encodeURIComponent(target)}/${date || 'idag'}/${time || 'nu'}/${ticket ? 'biljett' : arrive ? 'framme' : 'avgang'}`
   );
   const cached = await cacheGet(cacheKey);
   if (cached) {
@@ -2749,6 +2783,7 @@ async function handlePlan(request, keys, context) {
     }
   }
 
+  if (!ticket) trips = await tightenChanges(trips, usedOrigin, rr, clean);
   // Sista promenaden till ett område eller en adress: målets namn, aldrig koordinater.
   trips = nameEnds(trips, { from: fromLabel, to: destName });
   // Störningar på resans delar (Nils 9 dec 2026): samma listor som sidan Störningar. Regionala

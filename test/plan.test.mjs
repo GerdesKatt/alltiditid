@@ -290,3 +290,71 @@ test('Fler resor: svaret har next, och more hämtar sex efter den sista', async 
   // Samma resa två gånger blir en.
   assert.equal(appendTrips(page.trips, page.trips).length, 1);
 });
+
+test('bytestid 9 min: 08:11 med 39 min väntan i Hässleholm blir 08:41 med 9 min', async () => {
+  const { longWait, withLaterStart } = await import('../lib/plan.mjs');
+  const P = (name, time, id) => ({ name, time, rtTime: '', date: '2026-12-11', track: '', ...(id ? { id } : {}) });
+  const ride = (line, from, to, mode = 'train') => ({ kind: 'ride', mode, line, from, to, minutes: 30, cancelled: false });
+  const trip = {
+    dep: '08:11', arr: '09:57', depDate: '2026-12-11', arrDate: '2026-12-11', minutes: 106, changes: 1,
+    legs: [
+      ride('Öresundståg 1024', P('Lund C', '08:11', '740000120'), P('Hässleholm C', '08:44', '740000086')),
+      { kind: 'walk', transfer: true, from: P('Hässleholm C', '08:44', '740000086'), to: P('Hässleholm C', '09:23', '740000086'), minutes: 12, meters: 100 },
+      ride('Regionbuss 511', P('Hässleholm C', '09:23', '740000086'), P('Örkelljunga Hjälmsjö', '09:57', '740012345'), 'bus'),
+    ],
+  };
+  const info = longWait(trip);
+  assert.equal(info.stop.id, '740000086');
+  assert.deepEqual(info.latest, { date: '2026-12-11', time: '09:14' });
+  assert.equal(info.wait, 39);
+  const prefix = { dep: '08:41', depDate: '2026-12-11', legs: [ride('Öresundståg 1028', P('Lund C', '08:41', '740000120'), P('Hässleholm C', '09:14', '740000086'))] };
+  const better = withLaterStart(trip, info, prefix);
+  assert.equal(better.dep, '08:41');
+  assert.equal(better.minutes, 76);
+  assert.equal(better.changes, 1);
+  assert.deepEqual(better.legs.map((l) => (l.kind === 'ride' ? l.line : `byte ${l.minutes}`)), ['Öresundståg 1028', 'byte 9', 'Regionbuss 511']);
+  // För sent framme, eller inte senare än förut: ingen ändring.
+  const late = { ...prefix, legs: [ride('X', P('Lund C', '08:50', '740000120'), P('Hässleholm C', '09:18', '740000086'))] };
+  assert.equal(withLaterStart(trip, info, late), null);
+  const early = { ...prefix, legs: [ride('Y', P('Lund C', '07:40', '740000120'), P('Hässleholm C', '08:20', '740000086'))] };
+  assert.equal(withLaterStart(trip, info, early), null);
+  // Kort väntan: inget att leta efter.
+  const short = { ...trip, legs: [trip.legs[0], { ...trip.legs[1] }, ride('Regionbuss 511', P('Hässleholm C', '08:56', '740000086'), P('Örkelljunga', '09:30'), 'bus')] };
+  assert.equal(longWait(short), null);
+});
+
+test('action=plan: lång väntan vid bytet ger ett anrop till och ett senare tåg', async () => {
+  const L = (type, from, fromId, dep, to, toId, arr, product, extra = {}) => ({
+    type, Origin: { name: from, extId: fromId, time: `${dep}:00`, date: '2026-12-11' }, Destination: { name: to, extId: toId, time: `${arr}:00`, date: '2026-12-11' },
+    ...(product ? { Product: [product] } : {}), ...extra,
+  });
+  const train = (n) => ({ catCode: 1, catOutL: 'Öresundståg', displayNumber: String(n), operator: 'Skånetrafiken' });
+  const bus = { catCode: 7, catOutL: 'Regionbuss', displayNumber: '511', operator: 'Skånetrafiken' };
+  const full = { duration: 'PT1H46M', LegList: { Leg: [
+    L('JNY', 'Lund C', '740000120', '08:11', 'Hässleholm C', '740000086', '08:44', train(1024), { duration: 'PT33M' }),
+    L('TRSF', 'Hässleholm C', '740000086', '08:44', 'Hässleholm C', '740000086', '08:56', null, { duration: 'PT12M' }),
+    L('JNY', 'Hässleholm C', '740000086', '09:23', 'Örkelljunga Hjälmsjö', '740012345', '09:57', bus, { duration: 'PT34M' }),
+  ] } };
+  const part = { duration: 'PT33M', LegList: { Leg: [L('JNY', 'Lund C', '740000120', '08:41', 'Hässleholm C', '740000086', '09:14', train(1028), { duration: 'PT33M' })] } };
+  const urls = [];
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    urls.push(u);
+    if (u.includes('/location.name?')) return new Response(JSON.stringify({ stopLocationOrCoordLocation: [{ StopLocation: { extId: '740012345', name: 'Örkelljunga Hjälmsjö' } }] }));
+    if (u.includes('/trip?') && u.includes('destId=740000086')) return new Response(JSON.stringify({ Trip: [part] }));
+    if (u.includes('/trip?')) return new Response(JSON.stringify({ Trip: [full] }));
+    return new Response('{}', { status: 404 });
+  };
+  const res = await onRequest({
+    request: new Request('https://alltiditid.se/api/trafik?action=plan', { method: 'POST', body: JSON.stringify({ to: 'Örkelljunga Hjälmsjö', fromId: '740000120', fromName: 'Lund C', date: '2026-12-11', time: '08:00' }) }),
+    env: { TRAFIKLAB_RESROBOT_KEY: 'rr' },
+    waitUntil() {},
+  });
+  const body = await res.json();
+  assert.equal(body.trips.length, 1);
+  assert.equal(body.trips[0].dep, '08:41');
+  assert.equal(body.trips[0].legs[0].line.endsWith('1028'), true);
+  const extra = urls.filter((u) => u.includes('destId=740000086'));
+  assert.equal(extra.length, 1);
+  assert.ok(extra[0].includes('originId=740000120') && extra[0].includes('time=09:14') && extra[0].includes('searchForArrival=1'));
+});
