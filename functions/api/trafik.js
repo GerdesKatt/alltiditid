@@ -14,7 +14,7 @@ import { SWEDISH_PORT_PREFIX, realtimeLocodes, searchSwedishPorts, swedishFerryB
 import { stopsAfter } from '../../lib/transferMatch.mjs';
 import { searchCoachOperators } from '../../lib/coachOperators.mjs';
 import { pickSearchHits, rankSearchHits, stationBase } from '../../lib/searchHits.mjs';
-import { destinationCandidates, latestOfSameRide, longFirstWalk, mapTrips, mergeStarts, minusMinutes, nameEnds, pickDestination, withStartWalk } from '../../lib/plan.mjs';
+import { destinationCandidates, laterFrom, latestOfSameRide, longFirstWalk, mapTrips, mergeStarts, minusMinutes, nameEnds, pickDestination, safeEnd, withStartWalk } from '../../lib/plan.mjs';
 import { stockholmClock, stockholmDay } from '../../lib/sweTime.mjs';
 import { SURE, geoapifyPlaces, kmBetween, photonPlaces, placeScore, rankPlaces, splitAddress } from '../../lib/places.mjs';
 import { findInShard, shardKey } from '../../lib/addressBook.mjs';
@@ -2523,8 +2523,6 @@ async function handlePlan(request, keys, context) {
   // marginal och visa en reserv.
   const ticket = arrive && Boolean(body && body.ticket);
   const when = `${date ? `&date=${date}` : ''}${time ? `&time=${time}` : ''}${arrive ? '&searchForArrival=1' : ''}`;
-  if (to.length < 2) return jsonResponse({ error: 'Skriv vart du ska.' }, 400);
-  if (!fromCoord && !/^\d{6,12}$/.test(fromId) && typedFrom.length < 2) return jsonResponse({ error: 'Skriv var du startar.' }, 400);
   if (!keys.resrobot) return jsonResponse({ error: 'Reseplaneraren är inte konfigurerad.' }, 501);
 
   const env = context && context.env;
@@ -2532,8 +2530,60 @@ async function handlePlan(request, keys, context) {
   const chosen = parseChosenPlace(body && body.place);
   const origin = typedFrom ? `t${encodeURIComponent(foldPlace(typedFrom))}` : fromCoord ? `c${lat.toFixed(3)},${lon.toFixed(3)}` : `s${fromId}`;
   const target = chosen ? (chosen.kind === 'stop' ? `id${chosen.id}` : `c${chosen.lat.toFixed(4)},${chosen.lon.toFixed(4)}`) : to.toLowerCase();
+  const rr = (path) =>
+    upstreamFetch(`${RESROBOT_BASE}/${path}&format=json&lang=sv&accessId=${encodeURIComponent(keys.resrobot)}`).then((res) => {
+      if (!res.ok) throw new Error(String(res.status));
+      return res.json();
+    });
+
+  // "Fler resor" (Nils 11 dec 2026): sex resor till, från samma start och mål, efter den sista
+  // som syns. Inga nya sökningar på platserna: servern skickade start och mål med förra svaret.
+  const moreReq = body && body.more && typeof body.more === 'object' ? body.more : null;
+  if (moreReq) {
+    const o = safeEnd(moreReq.origin, 'origin');
+    const d = safeEnd(moreReq.dest, 'dest');
+    const mDate = /^\d{4}-\d{2}-\d{2}$/.test(String(moreReq.date)) ? String(moreReq.date) : '';
+    const mTime = /^\d{2}:\d{2}$/.test(String(moreReq.time)) ? String(moreReq.time) : '';
+    if (!o || !d || !mDate || !mTime) return jsonResponse({ error: 'Kunde inte hämta fler resor.' }, 400);
+    const moreKey = new Request(`https://cache.alltiditid.se/plan-fler-v1/${encodeURIComponent(o)}/${encodeURIComponent(d)}/${mDate}/${mTime}`);
+    const hit = await cacheGet(moreKey);
+    if (hit) {
+      try {
+        return jsonResponse(await hit.json(), 200, { 'Cache-Control': 'no-store' });
+      } catch {
+        // Hämta på nytt nedan
+      }
+    }
+    if (!(await allowCall(context && context.env, 'resrobot-plan', PLAN_CALLS_PER_DAY))) {
+      return jsonResponse({ error: 'Reseplaneraren har nått dagens gräns. Försök igen i morgon.' }, 429);
+    }
+    let more = [];
+    try {
+      more = latestOfSameRide(mapTrips(await rr(`trip?${o}&${d}&date=${mDate}&time=${mTime}&numF=6&passlist=0`), { max: 6, clean: (n) => cleanPlaceName(n) || n }));
+    } catch {
+      return jsonResponse({ error: 'Kunde inte hämta fler resor just nu.' }, 502);
+    }
+    more = nameEnds(more, { from: String(moreReq.from || '').slice(0, 100), to: String(moreReq.to || '').slice(0, 100) });
+    try {
+      const ops = Array.from(new Set(more.flatMap((tr) => tr.legs.filter((l) => l.kind === 'ride').map((l) => gtfsOperator({ name: l.operator || l.agency || '' })))));
+      const all = await Promise.race([
+        gatherDisruptions(context && context.env, context, { regional: ops.slice(0, 3) }),
+        new Promise((resolve) => setTimeout(() => resolve(null), 2500)),
+      ]);
+      if (all) more = more.map((tr) => legNotes(tr, all.items, { now: all.now }));
+    } catch {
+      // Utan störningstexter.
+    }
+    const after = laterFrom(more);
+    const out = { trips: more, ...(after && more.length ? { next: { ...moreReq, origin: o, dest: d, ...after } } : {}) };
+    await cachePut(moreKey, jsonResponse(out, 200, { 'Cache-Control': 'public, max-age=60' }), context);
+    return jsonResponse(out, 200, { 'Cache-Control': 'no-store' });
+  }
+
+  if (to.length < 2) return jsonResponse({ error: 'Skriv vart du ska.' }, 400);
+  if (!fromCoord && !/^\d{6,12}$/.test(fromId) && typedFrom.length < 2) return jsonResponse({ error: 'Skriv var du startar.' }, 400);
   const cacheKey = new Request(
-    `https://cache.alltiditid.se/plan-v6/${origin}/${encodeURIComponent(target)}/${date || 'idag'}/${time || 'nu'}/${ticket ? 'biljett' : arrive ? 'framme' : 'avgang'}`
+    `https://cache.alltiditid.se/plan-v7/${origin}/${encodeURIComponent(target)}/${date || 'idag'}/${time || 'nu'}/${ticket ? 'biljett' : arrive ? 'framme' : 'avgang'}`
   );
   const cached = await cacheGet(cacheKey);
   if (cached) {
@@ -2546,12 +2596,6 @@ async function handlePlan(request, keys, context) {
   if (!(await allowCall(env, 'resrobot-plan', PLAN_CALLS_PER_DAY))) {
     return jsonResponse({ error: 'Reseplaneraren har nått dagens gräns. Försök igen i morgon.' }, 429);
   }
-
-  const rr = (path) =>
-    upstreamFetch(`${RESROBOT_BASE}/${path}&format=json&lang=sv&accessId=${encodeURIComponent(keys.resrobot)}`).then((res) => {
-      if (!res.ok) throw new Error(String(res.status));
-      return res.json();
-    });
 
   // Inskriven start: en hållplats blir fromId, en adress eller plats blir koordinater.
   let fromLabel = '';
@@ -2611,7 +2655,10 @@ async function handlePlan(request, keys, context) {
   // Sex resor från ResRobot, sedan bort med de som bara väntar in samma sista buss eller tåg
   // (latestOfSameRide). Blir det färre än fyra kvar: en sida till med senare resor (scrF).
   const SHOW = 4;
+  // Starten som gav resorna, till "Fler resor".
+  let usedOrigin = '';
   const tripsFor = async (origin) => {
+    usedOrigin = origin;
     const raw = await rr(`trip?${origin}&${destPart}${when}&${ticket ? 'numB=4&numF=1' : 'numF=6'}&passlist=0`);
     if (ticket) return mapTrips(raw, { clean });
     let list = latestOfSameRide(mapTrips(raw, { max: 6, clean }));
@@ -2732,6 +2779,11 @@ async function handlePlan(request, keys, context) {
     arrive,
     trips,
   };
+  // "Fler resor": bara när man åker efter en tid, inte med biljett eller "framme senast".
+  const after = !ticket && !arrive ? laterFrom(trips) : null;
+  if (after && safeEnd(usedOrigin, 'origin') && safeEnd(destPart, 'dest')) {
+    data.next = { origin: usedOrigin, dest: destPart, from: fromLabel, to: destName, ...after };
+  }
   await cachePut(cacheKey, jsonResponse(data, 200, { 'Cache-Control': 'public, max-age=60' }), context);
   return jsonResponse(data, 200, { 'Cache-Control': 'no-store' });
 }

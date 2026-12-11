@@ -6,7 +6,7 @@ import { badgeLook, colors, fonts, textInput } from './styles';
 import { useLang } from '../lib/i18n';
 import { track } from '../lib/track';
 import type { TransportMode } from '../lib/types';
-import { startAlternative } from '../lib/plan.mjs';
+import { appendTrips, startAlternative } from '../lib/plan.mjs';
 import { dayLabel, type StartAlt, type PlanLeg, type PlanPoint, type PlanTrip } from '../lib/plannedTrip';
 import { listKey } from '../lib/listKeys';
 import PlaceSuggest, { placeDetail, type ChosenPlace } from './PlaceSuggest';
@@ -40,7 +40,12 @@ type Plan = {
   time: string;
   arrive: boolean;
   trips: Trip[];
+  /** Var "Fler resor" fortsätter: skickas tillbaka som det är. */
+  next?: PlanNext;
 };
+type PlanNext = { origin: string; dest: string; date: string; time: string; from?: string; to?: string };
+/** Så många resor till hämtar "Fler resor" (Nils 11 dec 2026). */
+const MORE_STEP = 6;
 
 type Props = {
   /** Det man skrev under "Vart ska du?". */
@@ -138,6 +143,8 @@ export default function JourneyPlan({ goal, place, onPlace, fromId, fromName, st
   const [time, setTime] = useState('08:00');
   const [arrive, setArrive] = useState(false);
   const [plan, setPlan] = useState<Plan | null>(null);
+  const [moreBusy, setMoreBusy] = useState(false);
+  const [moreError, setMoreError] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(0);
@@ -181,6 +188,33 @@ export default function JourneyPlan({ goal, place, onPlace, fromId, fromName, st
   const query = `${target}|${whenMode}|${anchorKey}|${date}|${time}|${arrive}|${useOther ? `other:${fromKey}` : useStop ? fromId : startAt ? `${startAt.lat},${startAt.lon}` : 'here'}|${placeKey}`;
   const hereName = startAt ? startAt.name : '';
   const stale = plan !== null && asked !== query;
+
+  /** "Fler resor": sex till efter den sista, läggs under de som syns. */
+  async function loadMore() {
+    if (!plan || !plan.next || moreBusy) return;
+    const base = plan;
+    setMoreBusy(true);
+    setMoreError('');
+    try {
+      const res = await fetch('/api/trafik?action=plan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ more: base.next }),
+      });
+      const data = (await res.json()) as { trips?: Trip[]; next?: PlanNext; error?: string };
+      if (!res.ok) throw new Error(data.error || '');
+      const added = Array.isArray(data.trips) ? data.trips.slice(0, MORE_STEP) : [];
+      const trips = appendTrips(base.trips, added) as Trip[];
+      // Samma sökning ligger kvar: lägg till, annars inget (man hann söka något annat).
+      setPlan((cur) => (cur === base ? { ...base, trips, next: added.length ? data.next : undefined } : cur));
+      if (!added.length) setMoreError(t('Inga fler resor hittades.', 'No more trips found.'));
+      track('funktion', 0, 'fler-resor');
+    } catch (e) {
+      setMoreError((e as Error).message || t('Kunde inte hämta fler resor.', 'Could not load more trips.'));
+    } finally {
+      setMoreBusy(false);
+    }
+  }
 
   /** POST till reseplaneraren. Kastar med serverns felmeddelande. */
   async function planRequest(body: object): Promise<Plan> {
@@ -341,6 +375,7 @@ export default function JourneyPlan({ goal, place, onPlace, fromId, fromName, st
         throw new Error(data.error || '');
       }
       setPlan(data as Plan);
+      setMoreError('');
       track('funktion', 0, 'reseplan');
     } catch (e) {
       setError((e as Error).message || t('Hittade ingen resa just nu. Prova en annan tid eller ett mål i närheten.', 'No trip found right now. Try another time or a destination nearby.'));
@@ -836,6 +871,24 @@ export default function JourneyPlan({ goal, place, onPlace, fromId, fromName, st
                 );
               })}
             </ol>
+            {!ticketMode && plan.next ? (
+              <div style={{ marginTop: '12px' }}>
+                <button
+                  type="button"
+                  disabled={moreBusy}
+                  aria-busy={moreBusy}
+                  onClick={() => void loadMore()}
+                  style={{ ...secondary, width: '100%', opacity: moreBusy ? 0.6 : 1 }}
+                >
+                  {moreBusy ? t('Hämtar fler resor…', 'Loading more trips…') : t('Fler resor', 'More trips')}
+                </button>
+                {moreError ? (
+                  <p role="status" style={{ margin: '6px 0 0', fontSize: 'var(--fs-2)', color: colors.amber }}>
+                    {moreError}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
           </section>
         ) : null}
       </div>
