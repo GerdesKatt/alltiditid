@@ -42,6 +42,8 @@ type Journey = {
   gps?: { lat: number; lon: number; at: number; after: number; fraction: number; metersToNext: number };
   /** Trängsel ombord just nu (GTFS Realtime, några län). */
   occupancy?: 'seats' | 'few' | 'full';
+  /** Tåget står still ute på linjen (Trafikverket TrainPosition, fart 0). */
+  standing?: boolean;
 };
 
 const REFRESH_MS = 60_000;
@@ -550,6 +552,11 @@ export default function TrainSheet({
             >
               <span className="rt-dot" aria-hidden="true" style={{ display: 'inline-block', marginRight: '8px', verticalAlign: '1px' }} />
               {trainPosition(journey.position, lang)}
+              {journey.standing ? (
+                <span style={{ display: 'block', marginTop: '2px', fontSize: 'var(--fs-2)', color: colors.amber }}>
+                  {t('Står still ute på linjen just nu', 'Standing still on the line right now')}
+                </span>
+              ) : null}
               {journey.occupancy ? (
                 <span style={{ display: 'block', marginTop: '2px', fontWeight: journey.occupancy === 'full' ? 700 : 400, fontSize: 'var(--fs-2)', color: colors.textDim }}>
                   {occupancyText(journey.occupancy, lang)}

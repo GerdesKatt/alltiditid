@@ -5,9 +5,9 @@ import { LATER_DAY_CACHE_SECONDS, airportByIata, datesToFetch, flightBoard, flig
 import { AVINOR_AIRLINE_NAMES, AVINOR_AIRPORT_NAMES, AVINOR_FLIGHTS, avinorBoard, parseNames } from '../../lib/avinor.mjs';
 import { countDepartures, departuresByHour, typicalDay } from '../../lib/queueForecast.mjs';
 import { departureRows, latestQueues, logDepartures, logQueues, queueRows } from '../../lib/queueLog.mjs';
-import { mergeSameTrains, missingTrains, trainJourney } from '../../lib/trains.mjs';
+import { dropRenumbered, mergeSameTrains, missingTrains, trainJourney } from '../../lib/trains.mjs';
 import { applyGps, tripJourney, uniqueAlerts } from '../../lib/trips.mjs';
-import { locateOnRoute, vehiclePositions } from '../../lib/gtfsrt.mjs';
+import { locateOnRoute, sameStopArea, skippedStops, vehiclePositions } from '../../lib/gtfsrt.mjs';
 import { FERRY_PREFIX, ferryBoard, ferryHarbors, searchFerryHarbors } from '../../lib/ferries.mjs';
 import { DIGITRAFFIC_PORT_CALLS, DIGITRAFFIC_VISITS, SEA_PREFIX, normalizeCalls, seaBoard, seaPortByLocode, searchSeaPorts } from '../../lib/seaFerries.mjs';
 import { SWEDISH_PORT_PREFIX, realtimeLocodes, searchSwedishPorts, swedishFerryBoard, swedishPortByCode } from '../../lib/swedishFerries.mjs';
@@ -23,7 +23,7 @@ import { trafficForCounty } from '../../lib/countyTraffic.mjs';
 import { foldPlace } from '../../lib/transferMatch.mjs';
 import { allowedLicense, nearestStation, systemsNear } from '../../lib/mobility.mjs';
 import { funFact, pickTrivia, wikiArticleUrl, wikiQueryUrl } from '../../lib/trivia.mjs';
-import { evaluateHealth, isFailure, sourceOf } from '../../lib/health.mjs';
+import { badBody, evaluateHealth, evaluateHours, isFailure, sourceOf } from '../../lib/health.mjs';
 import { shortLineName, trackText } from '../../lib/lineNames.mjs';
 import { summarize } from '../../lib/punctuality.mjs';
 import { rainSoon, smhiUrls } from '../../lib/rain.mjs';
@@ -34,6 +34,8 @@ import { eventsAlong, flowDelayAlong, parseSituations, parseTrafficFlow, routeLi
 import { statsHtml } from '../../lib/statsPage.mjs';
 import { conditionAlong, parseRoadConditions } from '../../lib/roadCondition.mjs';
 import { messagesForStation, parseOperativeEvents } from '../../lib/trainMessages.mjs';
+import { KRIS_URL, crisisItems } from '../../lib/crisis.mjs';
+import { STATION_MESSAGE_INCLUDE, noticesForStation, parseStationMessages } from '../../lib/stationMessages.mjs';
 import { EXTRA_FIELDS, NOTE_FIELDS, announcementNotes, expectedIso, viaSignatures } from '../../lib/trainNotes.mjs';
 import { occupancyLevel } from '../../lib/occupancy.mjs';
 import { pickRideTrip } from '../../lib/rideLive.mjs';
@@ -59,6 +61,7 @@ import {
   railCode,
   searchRailStations,
   vrBoard,
+  causeNameMap,
 } from '../../lib/finland.mjs';
 
 function parseTimeToMinutes(timeStr) {
@@ -431,7 +434,7 @@ function stationKeyVariants(name) {
   return variants;
 }
 
-function findLocationSignature(stations, stopName) {
+export function findLocationSignature(stations, stopName) {
   const variants = stationKeyVariants(stopName);
   if (variants.length === 0) return '';
   const targetKey = variants[0];
@@ -442,7 +445,15 @@ function findLocationSignature(stations, stopName) {
         normalizeStationKey(st.name) === key ||
         (st.shortName && normalizeStationKey(st.shortName) === key)
     );
-    if (exact.length >= 1) return exact[0].signature;
+    if (exact.length >= 1) {
+      // Flera stationer med samma nyckel: ta den vars hela namn stämmer, annars ingen alls
+      // hellre än en godtycklig (backendpanelen runda 2, punkt 12).
+      const sigs = new Set(exact.map((st) => st.signature));
+      if (sigs.size === 1) return exact[0].signature;
+      const byName = exact.filter((st) => normalizeStationKey(st.name) === key);
+      const nameSigs = new Set(byName.map((st) => st.signature));
+      return nameSigs.size === 1 ? byName[0].signature : '';
+    }
   }
 
   const partial = stations.filter((st) => {
@@ -726,8 +737,12 @@ async function handleTrain(url, keys, context) {
     if (date !== today && journey.stops.every((st) => st.passed)) continue;
     // Nattens första försök: gårdagens tåg som aldrig gick ska inte skymma dagens.
     if (night && date === yesterday && date !== asked && !journey.stops.some((st) => st.passed)) continue;
+    // Tågets GPS-läge från Trafikverket (TrainPosition): karta och "står still" mellan stationer.
+    // Ändrar aldrig vilka stationer som är passerade; tiderna gäller (backendpanelen runda 2).
+    const underway = journey.stops.some((st) => st.passed) && !journey.stops.every((st) => st.passed);
+    const gps = underway ? await trainGps(keys.trafikverket, number, journey.stops, context).catch(() => null) : null;
     return jsonResponse(
-      { number, date, ...journey, updatedAt: nowIso },
+      { number, date, ...journey, ...(gps ? gps : {}), updatedAt: nowIso },
       200,
       { 'Cache-Control': 'public, max-age=30' }
     );
@@ -741,6 +756,61 @@ const OCCUPANCY_MAX_AGE_S = 600;
 function freshFix(fix, now = Date.now()) {
   const ts = Number(fix && fix[2]) || 0;
   return ts > 0 && Math.abs(now / 1000 - ts) <= OCCUPANCY_MAX_AGE_S;
+}
+
+/** Tågets senaste läge hos Trafikverket (TrainPosition 1.1), cachat 30 s per tågnummer. */
+async function fetchTrainPosition(key, number, context) {
+  const cacheKey = new Request(`https://cache.alltiditid.se/trafikverket/tagposition-v1/${number}`);
+  const hit = await cacheGet(cacheKey);
+  if (hit) {
+    try {
+      return await hit.json();
+    } catch {
+      // Hämta igen.
+    }
+  }
+  if (await failedRecently('tv-tagposition')) return null;
+  const query = `<QUERY objecttype="TrainPosition" namespace="järnväg.trafikinfo" schemaversion="1.1" limit="5" orderby="TimeStamp desc">
+    <FILTER><AND><EQ name="Train.AdvertisedTrainNumber" value="${number}" /><GT name="TimeStamp" value="$dateadd(-0.00:10:00)" /></AND></FILTER>
+    <INCLUDE>Position.WGS84</INCLUDE><INCLUDE>Speed</INCLUDE><INCLUDE>Bearing</INCLUDE><INCLUDE>TimeStamp</INCLUDE>
+  </QUERY>`;
+  const list = await trafikverketList(key, 'TrainPosition', query);
+  if (!list) {
+    await markFailed('tv-tagposition', context, 120);
+    return null;
+  }
+  const p = list[0];
+  const point = p ? wgsPoint(p.Position && p.Position.WGS84) : {};
+  const fix = Number.isFinite(point.lat)
+    ? { lat: point.lat, lon: point.lon, speed: Number.isFinite(Number(p.Speed)) ? Number(p.Speed) : null, at: Math.round(Date.parse(p.TimeStamp) / 1000) || 0 }
+    : null;
+  await cachePut(cacheKey, new Response(JSON.stringify(fix), { headers: { 'Cache-Control': 'max-age=30' } }), context);
+  return fix;
+}
+
+/**
+ * GPS för tågets resa: { gps, standing } eller null. Läget måste stämma med tiderna (högst en
+ * station ifrån) och vara högst fem minuter gammalt; annars visas inget.
+ */
+export function trainGpsFrom(fix, stops, nowSeconds = Date.now() / 1000) {
+  if (!fix || !fix.at || Math.abs(nowSeconds - fix.at) > 300) return null;
+  const withPos = stops.filter((st) => Number.isFinite(st.lat));
+  if (withPos.length < 2) return null;
+  const loc = locateOnRoute(stops, fix.lat, fix.lon);
+  if (!loc || loc.offRoute > 1500) return null;
+  const byTime = stops.reduce((acc, st, i) => (st.passed ? i : acc), -1);
+  if (Math.abs(loc.index - Math.max(byTime, 0)) > 1) return null;
+  const between = loc.metersToNext > 400 && loc.fraction > 0.05;
+  return {
+    gps: { lat: fix.lat, lon: fix.lon, at: fix.at, after: Math.max(byTime, 0), fraction: Math.round(loc.fraction * 100) / 100, metersToNext: loc.metersToNext },
+    // Står stilla ute på linjen (fart 0 mellan stationer): kortet säger det.
+    ...(fix.speed === 0 && between ? { standing: true } : {}),
+  };
+}
+
+async function trainGps(key, number, stops, context) {
+  if (!key) return null;
+  return trainGpsFrom(await fetchTrainPosition(key, number, context), stops);
 }
 
 /**
@@ -899,6 +969,46 @@ async function operatorPositions(key, operator, context, budget = null) {
     await cachePut(noOccKey, new Response('1', { headers: { 'Cache-Control': 'max-age=21600' } }), context);
   }
   return positions;
+}
+
+/** Tavlans del av kvoten för överhoppade hållplatser (TripUpdates), utanför SL och Västtrafik. */
+const GTFS_RT_SKIP_LIMIT = 3000;
+const SKIP_CACHE_SECONDS = 60;
+
+/** Turer som hoppar över hållplatser hos en operatör: { tur-id: [stop_id] }. Tomt om något går fel. */
+async function operatorSkips(key, operator, context) {
+  const cacheKey = new Request(`https://cache.alltiditid.se/gtfs-rt/${operator}/hoppar-over-v1`);
+  const cached = await cacheGet(cacheKey);
+  if (cached) {
+    try {
+      return await cached.json();
+    } catch {
+      // Hämta om nedan
+    }
+  }
+  if (await failedRecently(`gtfsrt-turer-${operator}`)) return {};
+  if (!(await allowCall(context && context.env, 'gtfsrt-turer', GTFS_RT_SKIP_LIMIT))) return {};
+  let skips = {};
+  try {
+    const res = await upstreamFetch(
+      `https://opendata.samtrafiken.se/gtfs-rt-sweden/${operator}/TripUpdatesSweden.pb?key=${encodeURIComponent(key)}`,
+      { signal: AbortSignal.timeout(5000) }
+    );
+    if (!res.ok) throw new Error(String(res.status));
+    skips = skippedStops(new Uint8Array(await res.arrayBuffer()));
+  } catch {
+    await markFailed(`gtfsrt-turer-${operator}`, context, 300);
+    return {};
+  }
+  await cachePut(cacheKey, new Response(JSON.stringify(skips), { headers: { 'Cache-Control': `max-age=${SKIP_CACHE_SECONDS}` } }), context);
+  return skips;
+}
+
+/** Raden hoppar över just den här hållplatsen enligt TripUpdates. Ren funktion, testad. */
+export function skipsThisStop(row, skips) {
+  const list = row && row.tripId && skips ? skips[row.tripId] : null;
+  if (!Array.isArray(list) || !row._stopPointId) return false;
+  return list.some((id) => sameStopArea(id, row._stopPointId));
 }
 
 /**
@@ -1366,6 +1476,7 @@ function mapRealtimeCall(call, direction) {
     directionType: direction,
     transportMode: itemMode,
     _trainCandidates: [route.designation, call.trip?.technical_number],
+    _stopPointId: String(call.scheduled_platform?.id || call.stop?.id || ''),
     _agency: String(call.agency?.name || ''),
     _designation: String(route.designation || ''),
     _coords:
@@ -1377,6 +1488,18 @@ function mapRealtimeCall(call, direction) {
   };
 }
 
+/**
+ * Retry-After i sekunder (tal eller HTTP-datum), mellan 30 s och 10 min; 60 s om den saknas.
+ * Backendpanelen runda 2, punkt 17. Testad.
+ */
+export function retryAfterSeconds(value, nowMs = Date.now()) {
+  const v = String(value || '').trim();
+  let secs = 60;
+  if (/^\d+$/.test(v)) secs = Number(v);
+  else if (v && !Number.isNaN(Date.parse(v))) secs = Math.round((Date.parse(v) - nowMs) / 1000);
+  return Math.min(600, Math.max(30, secs));
+}
+
 async function realtimeBoard(key, stopId, direction, at) {
   const kind = direction === 'arrivals' ? 'arrivals' : 'departures';
   // `at` ('YYYY-MM-DDTHH:MM', svensk tid): tavlan från den tiden i stället för nu.
@@ -1384,6 +1507,10 @@ async function realtimeBoard(key, stopId, direction, at) {
   const res = await upstreamFetch(
     `${REALTIME_BASE}/${kind}/${encodeURIComponent(stopId)}${when}?key=${encodeURIComponent(key)}`
   );
+  if (res.status === 429) {
+    // Trafiklab ber oss vänta: gör det, i stället för att fråga igen för varje besökare.
+    await markFailed('trafiklab-realtime-429', null, retryAfterSeconds(res.headers?.get?.('retry-after')));
+  }
   if (!res.ok) throw new Error(`Trafiklab Realtime svarade med status ${res.status}`);
   const data = await res.json();
   // Saknas listan helt har formatet ändrats: ett fel, inte en tom tavla (backendpanelen runda 2).
@@ -1689,6 +1816,8 @@ async function fetchVasttrafikUpdates(keys, stopId, names, coords, direction, co
       cancelled: Boolean(item.isCancelled),
       partCancelled: !item.isCancelled && Boolean(item.isPartCancelled),
       platform: String(platform || '').trim(),
+      // Beläggning (Planera Resa v4 occupancy.level: low/medium/high), om Västtrafik har den.
+      occupancy: vtOccupancy(item.occupancy),
     };
     const designations = new Set(
       [line.shortName, line.designation, line.name]
@@ -1707,12 +1836,22 @@ async function fetchVasttrafikUpdates(keys, stopId, names, coords, direction, co
   return updates;
 }
 
+/** Västtrafiks occupancy ({ level: 'low' | 'medium' | 'high' } eller en sträng) → trängselnivå. */
+export function vtOccupancy(occ) {
+  const level = String((occ && typeof occ === 'object' ? occ.level : occ) || '').toLowerCase();
+  if (level === 'low') return 'seats';
+  if (level === 'medium') return 'few';
+  if (level === 'high' || level === 'veryhigh' || level === 'full') return 'full';
+  return '';
+}
+
 /** Lägger Västtrafiks realtid ovanpå en avgång från Trafiklab. */
 function applyVasttrafik(departure, vtUpdates) {
   if (!vtUpdates || vtUpdates.size === 0 || !isVasttrafikDeparture(departure)) return departure;
   const des = String(departure._designation || '').trim().toLowerCase();
   const match = des ? vtUpdates.get(`${des}|${departure._scheduledLocal}`) : null;
   if (!match) return departure;
+  if (match.occupancy && !departure.occupancy) departure = { ...departure, occupancy: match.occupancy };
   // Har Trafiklab redan realtid behålls deras tider, men "går inte hela vägen" läggs till.
   if (departure.hasRealtime) {
     if (!match.partCancelled || departure.status === 'cancelled') return departure;
@@ -3052,15 +3191,38 @@ async function fetchOneBoard(keys, stopId, direction, at, context) {
     }
   }
   const board = await fetchOneBoardUncached(keys, stopId, direction, at, context);
+  // En sparad kopia i 20 min: svarar ingen källa (t.ex. 429 från Trafiklab) visas den,
+  // märkt som sparad, i stället för ett fel.
+  const savedKey = new Request(`https://cache.alltiditid.se/hallplats-sparad-v1/${encodeURIComponent(stopId)}/${direction}/${encodeURIComponent(at || 'nu')}`);
   if (!board.error) {
     await cachePut(key, new Response(JSON.stringify(board), { headers: { 'Cache-Control': `max-age=${ONE_BOARD_CACHE_SECONDS}` } }), context);
+    if (!board.timetable) await cachePut(savedKey, new Response(JSON.stringify({ ...board, savedAtMs: Date.now() }), { headers: { 'Cache-Control': 'max-age=1200' } }), context);
+    return board;
+  }
+  const saved = await cacheGet(savedKey);
+  if (saved) {
+    try {
+      const old = await saved.json();
+      // Det som redan gått tas bort ur den sparade tavlan.
+      const nowLocal = swedishDateTime(new Date(Date.now() - 2 * 60000).toISOString());
+      const left = (old.departures || []).filter((d) => {
+        const t = Date.parse(`${d._scheduledLocal}:00Z`) + Math.max(0, Number(d._offsetMin) || 0) * 60000;
+        return Number.isNaN(t) || t >= Date.parse(`${nowLocal}:00Z`);
+      });
+      return { ...old, departures: left, saved: true };
+    } catch {
+      // Inget sparat att visa.
+    }
   }
   return board;
 }
 
 async function fetchOneBoardUncached(keys, stopId, direction, at, context) {
   let lastError = null;
-  if (keys.realtime) {
+  // Har Trafiklab nyss svarat 429 hoppar vi över dem tills Retry-After gått ut.
+  const throttled = keys.realtime ? await failedRecently('trafiklab-realtime-429') : false;
+  if (throttled) lastError = new Error('Trafiklab Realtime: 429, väntar');
+  if (keys.realtime && !throttled) {
     try {
       const board = await realtimeBoard(keys.realtime, stopId, direction, at);
       if (board.departures.length === 0 && keys.resrobot && !at) {
@@ -3238,6 +3400,8 @@ async function fetchSlUpdates(site) {
       hasRealtime: display !== '' && !/^\d{1,2}:\d{2}$/.test(display),
       expected: String(dep.expected || '').slice(0, 16),
       cancelled: String(dep.state || '').toUpperCase() === 'CANCELLED',
+      // Stannar inte här (NOTCALLED/INHIBITED) eller ersatt av annat fordon (REPLACED).
+      ...slStateFlags(dep),
       platform: String(dep?.stop_point?.designation || '').trim(),
       deviation: slDeviationText(dep.deviations),
       // Trängsel från SL själva (journey.passenger_level), utan GTFS-kvot.
@@ -3305,6 +3469,20 @@ function slDeviationText(deviations) {
     .join('');
 }
 
+/**
+ * SL:s övriga lägen på en avgång (state och journey.prediction_state). Värdena enligt SL:s
+ * dokumentation; okända värden ger inget.
+ */
+export function slStateFlags(dep) {
+  const state = String((dep && dep.state) || '').toUpperCase();
+  const prediction = String((dep && dep.journey && dep.journey.prediction_state) || '').toUpperCase();
+  const out = {};
+  if (state === 'NOTCALLED' || state === 'INHIBITED') out.skips = true;
+  if (state === 'REPLACED') out.replaced = true;
+  if (prediction && prediction !== 'NORMAL' && /UNRELIABLE|LOST|UNCERTAIN|INACCURATE/.test(prediction)) out.uncertain = true;
+  return out;
+}
+
 /** SL:s passenger_level ("MANY_SEATS_AVAILABLE", "STANDING_PASSENGERS" …) → 'seats' | 'few' | 'full'. */
 export function slOccupancy(level) {
   const v = String(level || '').toUpperCase();
@@ -3316,11 +3494,29 @@ export function slOccupancy(level) {
 }
 
 /** Lägger SL:s prognos på en SL-avgång som saknar realtid hos Trafiklab. */
+/**
+ * Går SL:s avgång och Trafiklabs rad åt samma håll? Bara ett tydligt nej räknas: saknas ett
+ * av målen, eller delar de början av något ord, antas samma håll.
+ */
+export function sameDirection(a, b) {
+  const words = (t) =>
+    String(t || '')
+      .toLowerCase()
+      .split(/[^a-zåäöéü0-9]+/)
+      .filter((w) => w.length >= 3 && !/^(via|mot|central|station)$/.test(w));
+  const x = words(a);
+  const y = words(b);
+  if (x.length === 0 || y.length === 0) return true;
+  return x.some((w) => y.some((v) => w.slice(0, 4) === v.slice(0, 4)));
+}
+
 function applySl(departure, updates) {
   if (!updates || updates.size === 0 || !isSlDeparture(departure)) return departure;
   const des = String(departure._designation || '').trim().toLowerCase();
   const found = des ? updates.get(`${des}|${departure._scheduledLocal}`) : null;
   if (!found) return departure;
+  // Samma linje och minut men åt andra hållet: inte samma tur (backendpanelen runda 2).
+  if (!sameDirection(found._towards, departure.destination)) return departure;
   if (found.occupancy && !departure.occupancy) departure = { ...departure, occupancy: found.occupancy };
   const match = found;
   // Har Trafiklab redan realtid behålls deras tider; SL bidrar bara med avvikelsetext.
@@ -3335,6 +3531,15 @@ function applySl(departure, updates) {
     result.deviation = match.deviation;
     result._deviationFrom = 'SL';
   }
+  // Stannar inte vid hållplatsen: som inställd här, med förklaring på raden.
+  if (match.skips) {
+    result.status = 'cancelled';
+    result.hasRealtime = true;
+    result.deviation = [result.deviation, 'Stannar inte här'].filter(Boolean).join(' • ');
+    return result;
+  }
+  if (match.replaced) result.deviation = [result.deviation, 'Ersatt av annat fordon'].filter(Boolean).join(' • ');
+  if (match.uncertain) result.prelim = true;
   if (match.platform && !result.track) result.track = trackLabelFor(match.platform, departure.transportMode);
   if (match.cancelled) {
     result.status = 'cancelled';
@@ -3360,6 +3565,30 @@ function applySl(departure, updates) {
     result.delayMinutes = 0;
   }
   return result;
+}
+
+/** Så länge får SL:s och Västtrafiks tillägg ta per hållplats innan tavlan visas utan dem. */
+const OVERLAY_BUDGET_MS = 3000;
+
+/** Löftet, eller reserven om det inte hunnit inom ms (eller felat). onLate anropas då. Testad. */
+export function withBudget(promise, ms, fallback, onLate = () => {}) {
+  let timer;
+  const late = new Promise((resolve) => {
+    timer = setTimeout(() => {
+      onLate();
+      resolve(fallback);
+    }, ms);
+  });
+  return Promise.race([
+    Promise.resolve(promise).then(
+      (v) => v,
+      () => {
+        onLate();
+        return fallback;
+      }
+    ),
+    late,
+  ]).finally(() => clearTimeout(timer));
 }
 
 async function overlaySl(board, fallbackName, direction, context) {
@@ -3491,7 +3720,7 @@ function finalizeTiming(d) {
 /** Avvikelser som hör till en enda tur och stannar på raden. */
 // Spårändrat, preliminär tid och liknande är upplysningar om en tur, inte störningar.
 // "Kort tåg, Dörr 2-13" är var man ska stå, inte en störning (UX-revisionen, fynd 6).
-const ROW_ONLY_DEVIATION = /^(ersättningsbuss|ersättningstaxi|påstigning ej|avstigning ej|planerad ny tid|kort tåg|långt tåg|dubbelt tåg|går inte hela vägen|inställd|spårändrat|ändrat spår|prel\.? tid|preliminär tid|ny tid saknas|inväntar avgång)/i;
+const ROW_ONLY_DEVIATION = /^(ersättningsbuss|ersättningstaxi|påstigning ej|avstigning ej|planerad ny tid|kort tåg|långt tåg|dubbelt tåg|går inte hela vägen|inställd|spårändrat|ändrat spår|prel\.? tid|preliminär tid|ny tid saknas|inväntar avgång|inväntar anslutning|väntar på anslutning|stannar inte här|ersatt av annat fordon|främre delen|bakre delen|obligatorisk platsbokning)/i;
 const MAX_DISRUPTIONS = 4;
 
 /**
@@ -3607,22 +3836,29 @@ async function handleBoard(url, keys, context) {
   }
 
   // Västtrafik per hållplats (varje del har sitt eget hållplatsområde hos Västtrafik).
+  // Hållplatserna körs samtidigt, och varje tillägg får högst OVERLAY_BUDGET_MS: en SL- eller
+  // Västtrafik-källa som hänger ska inte hålla tavlan i 30 s (backendpanelen runda 2, punkt 16).
   let all = [];
   const stopDisruptions = [];
-  for (const board of boards) {
-    const { departures: vtDepartures } = await overlayVasttrafik(
-      keys,
-      board,
-      combined ? '' : clientStopName,
-      direction,
-      context
-    );
-    const { departures, disruptions: slDisruptions } = await overlaySl(
-      { ...board, departures: vtDepartures },
-      combined ? '' : clientStopName,
-      direction,
-      context
-    );
+  const lateOverlays = new Set();
+  const overlaid = await Promise.all(
+    boards.map(async (board) => {
+      const vt = await withBudget(
+        overlayVasttrafik(keys, board, combined ? '' : clientStopName, direction, context),
+        OVERLAY_BUDGET_MS,
+        { departures: board.departures },
+        () => lateOverlays.add('Västtrafik')
+      );
+      const sl = await withBudget(
+        overlaySl({ ...board, departures: vt.departures }, combined ? '' : clientStopName, direction, context),
+        OVERLAY_BUDGET_MS,
+        { departures: vt.departures, disruptions: [] },
+        () => lateOverlays.add('SL')
+      );
+      return { board, departures: sl.departures, slDisruptions: sl.disruptions || [] };
+    })
+  );
+  for (const { board, departures, slDisruptions } of overlaid) {
     stopDisruptions.push(...slDisruptions);
     // Störningar på själva hållplatsen från Trafiklab (flyttad hållplats, hiss ur funktion),
     // som annars bara syns om en avgång bär dem (backendpanelen A4).
@@ -3674,16 +3910,24 @@ async function handleBoard(url, keys, context) {
   const messagesDone = (async () => {
     if (!(keys.trafikverket && trainsByStation.size > 0 && (mode === 'all' || mode === 'train' || mode === 'commuter'))) return;
     try {
-      const [stations, messages] = await Promise.all([
+      const [stations, messages, notices] = await Promise.all([
         fetchTrafikverketStations(keys.trafikverket, context),
         fetchTrainMessages(keys.trafikverket, context),
+        fetchStationMessages(keys.trafikverket, context).catch(() => []),
       ]);
       const seenMsg = new Set();
       for (const station of trainsByStation.keys()) {
-        for (const m of messagesForStation(messages, findLocationSignature(stations, station))) {
+        const sig = findLocationSignature(stations, station);
+        for (const m of messagesForStation(messages, sig)) {
           if (seenMsg.has(m.id)) continue;
           seenMsg.add(m.id);
           stopDisruptions.push({ text: m.text, lines: ['Tåg'], from: 'Trafikverket', importance: 3 });
+        }
+        // Stationsskärmen: hiss ur funktion, avstängt spår, ersättningsbussar från läge X.
+        for (const n of noticesForStation(notices, sig)) {
+          if (seenMsg.has(n.id)) continue;
+          seenMsg.add(n.id);
+          stopDisruptions.push({ text: n.text, lines: ['Tåg'], from: 'Trafikverket', importance: 4 });
         }
       }
     } catch {
@@ -3717,7 +3961,7 @@ async function handleBoard(url, keys, context) {
   const [, , extra] = await Promise.all([updatesDone, messagesDone, missingDone]);
   {
     const seen = new Set();
-    for (const d of extra) {
+    for (const d of dropRenumbered(extra, all)) {
       if (seen.has(d.id)) continue;
       seen.add(d.id);
       all.push(d);
@@ -3760,6 +4004,32 @@ async function handleBoard(url, keys, context) {
     }
   }
 
+  // Överhoppade hållplatser hos de regionala bolagen (SL och Västtrafik har egna källor).
+  if (keys.gtfsRt) {
+    try {
+      const ops = Array.from(
+        new Set(
+          timed
+            .filter((d) => d.tripId && d._stopPointId && d.status !== 'cancelled')
+            .map((d) => gtfsOperator({ name: d._agency }))
+            .filter((op) => op && op !== 'sl' && op !== 'vt' && op !== 'flixbus')
+        )
+      ).slice(0, OCCUPANCY_MAX_OPERATORS);
+      if (ops.length) {
+        const byOp = new Map(await Promise.all(ops.map(async (op) => [op, await operatorSkips(keys.gtfsRt, op, context)])));
+        for (const d of timed) {
+          if (d.status === 'cancelled' || !skipsThisStop(d, byOp.get(gtfsOperator({ name: d._agency })))) continue;
+          d.status = 'cancelled';
+          d.delayMinutes = 0;
+          d.newTime = '';
+          d.deviation = ['Stannar inte här', d.deviation].filter(Boolean).join('. ');
+        }
+      }
+    } catch {
+      // Tavlan utan överhoppade hållplatser.
+    }
+  }
+
   // Förseningshistorik (lib/history.mjs): turer som går nu sparas i D1, efter svaret.
   const db = context && context.env ? context.env.HISTORY : null;
   if (db && direction === 'departures' && mode === 'all') {
@@ -3778,7 +4048,7 @@ async function handleBoard(url, keys, context) {
 
   const departures = timed
     .map(
-      ({ _trainCandidates, _scheduledLocal, _agency, _designation, _coords, _tvStation, _offsetMin, _deviationFrom, ...rest }) => {
+      ({ _trainCandidates, _stopPointId, _scheduledLocal, _agency, _designation, _coords, _tvStation, _offsetMin, _deviationFrom, ...rest }) => {
         const shown = rest.track ? { ...rest, track: trackText(rest.track, rest.transportMode) } : rest;
         if (shown.previousTrack && (!shown.track || trackText(shown.previousTrack, shown.transportMode) === shown.track)) delete shown.previousTrack;
         const out = compactDeparture(shown);
@@ -3833,13 +4103,20 @@ async function handleBoard(url, keys, context) {
       source: boards[0].source,
       // Både realtid och tidtabell är tomma: tavlan är tom på riktigt, inte ett fel hos oss.
       ...(grouped.departures.length === 0 && boards.every((b) => b.timetableEmpty) ? { timetableEmpty: true } : {}),
-      updatedAt: new Date().toISOString(),
+      // En sparad tavla har sin egen tid och stale, så att appen visar "uppdateras inte".
+      updatedAt: new Date(Math.min(Date.now(), ...boards.filter((b) => b.saved && b.savedAtMs).map((b) => b.savedAtMs))).toISOString(),
+      ...(boards.some((b) => b.saved) ? { stale: true } : {}),
       ...(results.length !== boards.length
         ? { partial: results.filter((r) => r.error).map((r) => r.stopId) }
         : {}),
+      // Tillägg som inte hann (SL, Västtrafik): tavlan visas med Trafiklabs tider i stället.
+      ...(lateOverlays.size ? { overlaysLate: Array.from(lateOverlays) } : {}),
+      // Ingen källa svarade: tavlan är den senast sparade (högst 20 min gammal).
+      ...(boards.some((b) => b.saved) ? { saved: true } : {}),
     },
     200,
-    { 'Cache-Control': `public, max-age=${timetableOnly ? TIMETABLE_CACHE_SECONDS : BOARD_CACHE_SECONDS}` }
+    // Saknas ett tillägg cachas tavlan kort, så att nästa besökare får det.
+    { 'Cache-Control': `public, max-age=${lateOverlays.size || boards.some((b) => b.saved) ? 15 : timetableOnly ? TIMETABLE_CACHE_SECONDS : BOARD_CACHE_SECONDS}` }
   );
 }
 
@@ -3957,6 +4234,8 @@ const pendingCounts = new Map();
 
 /** Ej skrivna fel: "källa|orsak|sökväg" -> antal, så att man ser varför en källa fallerar. */
 const pendingErrors = new Map();
+/** Samma räknare per UTC-timme (tabellen upstream_hours), för hälsokontrollens timhinkar. */
+const pendingHours = new Map();
 
 /** Sökvägen utan id:n och nycklar, t.ex. /v1/sites/:n/departures. */
 export function errorPath(url) {
@@ -3977,6 +4256,24 @@ function countUpstream(url, failed, reason = '') {
     pendingErrors.set(key, (pendingErrors.get(key) || 0) + 1);
   }
   pendingCounts.set(source, c);
+  const hourKey = `${new Date().toISOString().slice(0, 13)}|${source}`;
+  const h = pendingHours.get(hourKey) || { calls: 0, failures: 0 };
+  h.calls += 1;
+  if (failed) h.failures += 1;
+  pendingHours.set(hourKey, h);
+}
+
+/** Början av svaret, utan att läsa hela: första biten av en kopia. */
+async function bodyHead(res) {
+  try {
+    const reader = res.clone().body?.getReader();
+    if (!reader) return '';
+    const { value } = await reader.read();
+    reader.cancel().catch(() => {});
+    return value ? new TextDecoder().decode(value.subarray(0, 600)) : '';
+  } catch {
+    return '';
+  }
 }
 
 /**
@@ -4021,7 +4318,10 @@ async function upstreamFetch(input, init) {
     const res = await fetch(input, opts);
     // Trafikverket har en enda adress för allt, så skriv vilken objekttyp som inte godtogs.
     const label = res.status === 400 && url === TRAFIKVERKET_URL ? tvQueryLabel(init && init.body) : '';
-    countUpstream(url, isFailure(res.status), label ? `400 ${label}`.slice(0, 60) : String(res.status));
+    // 200 med tomt svar eller ett felobjekt räknas som fel (backendpanelen runda 2).
+    const bad = res.status === 200 && (init?.method || 'GET') !== 'HEAD' ? badBody(res.headers?.get?.('content-type'), await bodyHead(res)) : '';
+    if (bad) countUpstream(url, true, bad);
+    else countUpstream(url, isFailure(res.status), label ? `400 ${label}`.slice(0, 60) : String(res.status));
     return res;
   } catch (err) {
     countUpstream(url, true, err && (err.name === 'AbortError' || err.name === 'TimeoutError') ? 'timeout' : 'nätfel');
@@ -4037,6 +4337,8 @@ async function flushUpstreamCounts(env) {
   pendingCounts.clear();
   const errors = [...pendingErrors.entries()];
   pendingErrors.clear();
+  const hours = [...pendingHours.entries()];
+  pendingHours.clear();
   try {
     const day = new Date().toISOString().slice(0, 10);
     await db
@@ -4046,6 +4348,20 @@ async function flushUpstreamCounts(env) {
       'INSERT INTO upstream_calls (day, source, calls, failures) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (day, source) DO UPDATE SET calls = calls + ?3, failures = failures + ?4'
     );
     await db.batch(rows.map(([source, c]) => stmt.bind(day, source, c.calls, c.failures)));
+    if (hours.length) {
+      await db
+        .prepare('CREATE TABLE IF NOT EXISTS upstream_hours (hour TEXT NOT NULL, source TEXT NOT NULL, calls INTEGER NOT NULL, failures INTEGER NOT NULL, PRIMARY KEY (hour, source))')
+        .run();
+      const hourStmt = db.prepare(
+        'INSERT INTO upstream_hours (hour, source, calls, failures) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (hour, source) DO UPDATE SET calls = calls + ?3, failures = failures + ?4'
+      );
+      await db.batch(
+        hours.map(([key, c]) => {
+          const [hour, source] = key.split('|');
+          return hourStmt.bind(hour, source, c.calls, c.failures);
+        })
+      );
+    }
     if (errors.length) {
       await db
         .prepare('CREATE TABLE IF NOT EXISTS upstream_errors (day TEXT NOT NULL, source TEXT NOT NULL, reason TEXT NOT NULL, path TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, source, reason, path))')
@@ -4079,6 +4395,8 @@ const DAILY_LIMITS = {
   'geoapify-route': DRIVE_CALLS_PER_DAY,
   'osrm-route': OSRM_CALLS_PER_DAY,
   gtfsrt: GTFS_RT_DAILY_LIMIT,
+  'gtfsrt-tavla': GTFS_RT_BOARD_LIMIT,
+  'gtfsrt-turer': GTFS_RT_SKIP_LIMIT,
 };
 
 /**
@@ -4130,7 +4448,19 @@ async function handleHealth(env) {
     } catch {
       // Skapas vid första felet.
     }
-    const health = withErrorCauses(evaluateHealth(rows, today, capped, DAILY_LIMITS), errorRows);
+    let hourRows = [];
+    const nowHour = new Date().toISOString().slice(0, 13);
+    try {
+      const prev = new Date(Date.now() - 3600000).toISOString().slice(0, 13);
+      hourRows = (await db.prepare('SELECT hour, source, calls, failures FROM upstream_hours WHERE hour >= ?1').bind(prev).all()).results || [];
+      // Timhinkarna behövs bara ett par dygn.
+      await db.prepare('DELETE FROM upstream_hours WHERE hour < ?1').bind(new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 13)).run();
+    } catch {
+      // Skapas vid första räknade anropet.
+    }
+    const daily = withErrorCauses(evaluateHealth(rows, today, capped, DAILY_LIMITS), errorRows);
+    const hourly = evaluateHours(hourRows, nowHour);
+    const health = hourly.length ? { ...daily, ok: false, problems: [...daily.problems, ...hourly] } : daily;
     return jsonResponse({ ...health, checkedAt: new Date().toISOString() }, health.ok ? 200 : 503, {
       'Cache-Control': 'no-store',
     });
@@ -5202,6 +5532,55 @@ async function fetchTrainMessages(key, context, status = {}) {
   );
 }
 
+/** Krisinformations råd om resor (lib/crisis.mjs), cachade tio minuter. Fel ger en tom lista. */
+async function fetchCrisis(context, status = {}) {
+  const key = new Request('https://cache.alltiditid.se/krisinformation-v1');
+  const hit = await cacheGet(key);
+  if (hit) {
+    try {
+      return await hit.json();
+    } catch {
+      // Hämta igen.
+    }
+  }
+  if (await failedRecently('krisinformation')) {
+    status.failed = true;
+    return [];
+  }
+  try {
+    const res = await upstreamFetch(KRIS_URL, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(6000) });
+    if (!res.ok) throw new Error(String(res.status));
+    const data = await res.json();
+    if (!Array.isArray(data)) throw new Error('format');
+    const items = crisisItems(data);
+    await cachePut(key, new Response(JSON.stringify(items), { headers: { 'Cache-Control': 'max-age=600' } }), context);
+    return items;
+  } catch {
+    status.failed = true;
+    await markFailed('krisinformation', context, 300);
+    return [];
+  }
+}
+
+/** Stationsskärmarnas meddelanden i hela landet (lib/stationMessages.mjs), cachade fem minuter. */
+async function fetchStationMessages(key, context) {
+  if (!key) return [];
+  return cachedRoadList(
+    'stationsmeddelanden-v1',
+    async () => {
+      const head = '<QUERY objecttype="TrainStationMessage" schemaversion="1" limit="3000">';
+      const filter = '<FILTER><EQ name="Deleted" value="false" /></FILTER>';
+      const include = STATION_MESSAGE_INCLUDE.map((f) => `<INCLUDE>${f}</INCLUDE>`).join('');
+      const list =
+        (await trafikverketList(key, 'TrainStationMessage', `${head}${filter}${include}</QUERY>`)) ||
+        (await trafikverketList(key, 'TrainStationMessage', `${head}${filter}</QUERY>`));
+      return list ? parseStationMessages(list) : null;
+    },
+    context,
+    300
+  );
+}
+
 /**
  * GET action=ferryroad&harbor=<id>: kamerabild, vägväder och störningar vid ett färjeläge.
  * Allt kommer ur listor för hela landet, så antalet anrop beror inte på antalet användare.
@@ -5477,6 +5856,32 @@ async function fetchRailStations(context) {
   }
 }
 
+/** Digitraffics orsakskoder (finska namn), en gång per dygn. Fel → inga orsaker, tavlan visas ändå. */
+async function fetchCauseNames(context) {
+  const cacheKey = new Request('https://cache.alltiditid.se/digitraffic/cause-codes-v1');
+  const cached = await cacheGet(cacheKey);
+  if (cached) {
+    try {
+      return await cached.json();
+    } catch {
+      // Hämta om nedan
+    }
+  }
+  if (await failedRecently('digitraffic-causes')) return {};
+  try {
+    const res = await upstreamFetch(`${DIGITRAFFIC_RAIL}/metadata/cause-category-codes`, { headers: DIGITRAFFIC_HEADERS, signal: AbortSignal.timeout(5000) });
+    if (!res.ok) throw new Error(String(res.status));
+    const names = causeNameMap(await res.json());
+    if (Object.keys(names).length) {
+      await cachePut(cacheKey, new Response(JSON.stringify(names), { headers: { 'Cache-Control': 'max-age=86400' } }), context);
+    }
+    return names;
+  } catch {
+    await markFailed('digitraffic-causes', context, 600);
+    return {};
+  }
+}
+
 /** Sökträffar i Norge och Finland. Svarar källan inte inom några sekunder blir det inga. */
 async function nordicHits(q, context) {
   const query = String(q || '').trim();
@@ -5557,7 +5962,11 @@ async function handleNordicBoard(url, env, context) {
         ]);
         if (!res.ok) throw new Error(String(res.status));
         const byCode = Object.fromEntries(stations.map((st) => [st.code, st]));
-        body = { departures: vrBoard(await res.json(), code, direction, nowLocal, swedishDateTime, byCode), source: 'digitraffic' };
+        const trains = await res.json();
+        // Orsaksnamnen behövs bara när något tåg är sent eller inställt.
+        const anyLate = Array.isArray(trains) && trains.some((t) => t && (t.cancelled || (t.timeTableRows || []).some((r) => r.differenceInMinutes > 0)));
+        const causeNames = anyLate ? await fetchCauseNames(context) : {};
+        body = { departures: vrBoard(trains, code, direction, nowLocal, swedishDateTime, byCode, causeNames), source: 'digitraffic' };
       } else if (stopId.startsWith(DE_PREFIX)) {
         const eva = evaOf(stopId);
         if (!eva) return jsonResponse({ error: 'Okänd station.' }, 400);
@@ -5717,9 +6126,10 @@ async function gatherDisruptions(env, context, { regional = ALERT_OPERATORS.map(
   const now = Date.now();
   const key = env && env.TRAFIKVERKET_API_KEY;
   const gtfsKey = gtfsKeyFrom(env).value;
-  const st = { tv: {}, sl: {}, vt: {}, smhi: {}, reg: {} };
+  const st = { tv: {}, sl: {}, vt: {}, smhi: {}, reg: {}, kris: {} };
   const safe = (p) => p.catch(() => null);
-  const [stations, rail, sl, vt, weather, ...regionalLists] = await Promise.all([
+  const [crisis, stations, rail, sl, vt, weather, ...regionalLists] = await Promise.all([
+    safe(fetchCrisis(context, st.kris)),
     key ? safe(fetchTrafikverketStations(key, context)) : [],
     key ? safe(fetchTrainMessages(key, context, st.tv)) : ((st.tv.missing = true), []),
     safe(fetchSlDeviations(context, st.sl)),
@@ -5736,6 +6146,7 @@ async function gatherDisruptions(env, context, { regional = ALERT_OPERATORS.map(
     ...refreshPhase(vt, now),
     ...refreshPhase(regionalLists.flat(), now),
     ...weatherItems(weather || [], now),
+    ...(crisis || []),
   ]);
   const source = (label, s, list) => ({ name: label, ok: !s.failed && !s.missing && list !== null, ...(s.missing ? { missing: true } : {}) });
   return {
@@ -5748,6 +6159,7 @@ async function gatherDisruptions(env, context, { regional = ALERT_OPERATORS.map(
       // Regionala bolag: fel bara om fler än hälften inte svarade.
       { name: 'Regionala trafikbolag', ok: !st.reg.missing && !((st.reg.failed || 0) > ALERT_OPERATORS.length / 2), ...(st.reg.missing ? { missing: true } : {}) },
       source('SMHI', st.smhi, weather),
+      source('Krisinformation', st.kris, crisis),
     ],
     now,
   };
