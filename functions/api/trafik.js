@@ -1327,11 +1327,18 @@ function applyTrafikverket(departure, tvUpdates, trainNumberCandidates) {
   // Trafikverket rapporterar att det gått, högst 30 min efter senaste väntade tid.
   if (!match.departed && !match.cancelled && result.status !== 'cancelled' && match.expectedLocal) {
     const nowLocal = swedishDateTime(new Date().toISOString());
-    const over = minutesBetweenLocal(match.expectedLocal, nowLocal);
-    if (over !== null && over >= 1 && over <= 30) {
+    // Räkna mot den senaste väntade tiden: har Trafiklabs försening stått kvar (Trafikverket
+    // utan prognos) gäller den, inte Trafikverkets ordinarie tid (veckosvepet 14 dec).
+    const ownLocal = result.status === 'delayed' && result.delayMinutes > 0 ? addMinutesLocal(departure._scheduledLocal, result.delayMinutes) : '';
+    const expectedLocal = ownLocal && ownLocal > match.expectedLocal ? ownLocal : match.expectedLocal;
+    const over = minutesBetweenLocal(expectedLocal, nowLocal);
+    // Utan egen prognos är Trafikverket ofta en minut eller två sen med "har gått": vänta 3 min.
+    const minOver = match.estimated === false && result.status !== 'delayed' ? 3 : 1;
+    if (over !== null && over >= minOver && over <= 30) {
       result.pending = true;
-      if (!/Inväntar avgång|Ny tid saknas/.test(result.deviation || '')) {
-        result.deviation = ['Inväntar avgång', result.deviation].filter(Boolean).join(' • ');
+      const text = departure.directionType === 'arrivals' ? 'Inväntar ankomst' : 'Inväntar avgång';
+      if (!/Inväntar (avgång|ankomst)|Ny tid saknas/.test(result.deviation || '')) {
+        result.deviation = [text, result.deviation].filter(Boolean).join(' • ');
       }
     }
   }
@@ -1955,10 +1962,13 @@ function mapResrobotItem(item, direction) {
   };
 }
 
-async function resrobotBoard(key, stopId, direction, duration = 120) {
+async function resrobotBoard(key, stopId, direction, duration = 120, at = '') {
   const endpoint = direction === 'arrivals' ? 'arrivalBoard' : 'departureBoard';
+  // Vald tid (time=): ResRobot får samma tid, annars visades avgångarna just nu som om de gick
+  // då (veckosvepet 14 dec).
+  const when = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(at) ? `&date=${at.slice(0, 10)}&time=${at.slice(11, 16)}` : '';
   const res = await upstreamFetch(
-    `${RESROBOT_BASE}/${endpoint}?id=${encodeURIComponent(stopId)}&duration=${duration}&passlist=1&format=json&accessId=${encodeURIComponent(key)}`
+    `${RESROBOT_BASE}/${endpoint}?id=${encodeURIComponent(stopId)}&duration=${duration}${when}&passlist=1&format=json&accessId=${encodeURIComponent(key)}`
   );
   if (!res.ok) throw new Error(`Trafiklab svarade med status ${res.status}`);
   const data = await res.json();
@@ -3255,7 +3265,7 @@ async function fetchOneBoardUncached(keys, stopId, direction, at, context) {
   }
   if (keys.resrobot) {
     try {
-      const board = await resrobotBoard(keys.resrobot, stopId, direction);
+      const board = await resrobotBoard(keys.resrobot, stopId, direction, 120, at);
       return { ...board, stopId, source: 'resrobot' };
     } catch (err) {
       lastError = err;
@@ -3720,7 +3730,7 @@ function finalizeTiming(d) {
 /** Avvikelser som hör till en enda tur och stannar på raden. */
 // Spårändrat, preliminär tid och liknande är upplysningar om en tur, inte störningar.
 // "Kort tåg, Dörr 2-13" är var man ska stå, inte en störning (UX-revisionen, fynd 6).
-const ROW_ONLY_DEVIATION = /^(ersättningsbuss|ersättningstaxi|påstigning ej|avstigning ej|planerad ny tid|kort tåg|långt tåg|dubbelt tåg|går inte hela vägen|inställd|spårändrat|ändrat spår|prel\.? tid|preliminär tid|ny tid saknas|inväntar avgång|inväntar anslutning|väntar på anslutning|stannar inte här|ersatt av annat fordon|främre delen|bakre delen|obligatorisk platsbokning)/i;
+const ROW_ONLY_DEVIATION = /^(ersättningsbuss|ersättningstaxi|påstigning ej|avstigning ej|planerad ny tid|kort tåg|långt tåg|dubbelt tåg|går inte hela vägen|inställd|spårändrat|ändrat spår|prel\.? tid|preliminär tid|ny tid saknas|inväntar avgång|inväntar ankomst|inväntar anslutning|väntar på anslutning|stannar inte här|ersatt av annat fordon|främre delen|bakre delen|obligatorisk platsbokning)/i;
 const MAX_DISRUPTIONS = 4;
 
 /**
@@ -4308,9 +4318,11 @@ async function upstreamFetch(input, init) {
   const opts = init && init.signal ? init : { ...(init || {}), signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) };
   if (url && url.startsWith(RESROBOT_BASE) && requestEnv) {
     const part = resrobotPart(url);
+    // Delkvoten först: ett anrop som den nekar ska inte äta av det gemensamma taket, annars
+    // stänger en robot på "nära mig" ute reseplaneraren (veckosvepet 14 dec).
     const ok =
-      (await allowCall(requestEnv, 'resrobot', RESROBOT_CALLS_PER_DAY)) &&
-      (!part || (await allowCall(requestEnv, part, RESROBOT_PART_LIMITS[part])));
+      (!part || (await allowCall(requestEnv, part, RESROBOT_PART_LIMITS[part]))) &&
+      (await allowCall(requestEnv, 'resrobot', RESROBOT_CALLS_PER_DAY));
     // Taket nått: som ett 429 från ResRobot, så att varje anropare faller tillbaka som vid fel.
     if (!ok) return new Response(JSON.stringify({ error: 'dygnstak' }), { status: 429, headers: { 'Content-Type': 'application/json' } });
   }
@@ -4430,15 +4442,23 @@ async function handleHealth(env) {
     const from = new Date(Date.now() - 29 * 86400000).toISOString().slice(0, 10);
     let rows = [];
     let capped = [];
+    // En tabell som inte finns än är inget fel, men en D1 som inte svarar är det: då står
+    // kvotskydden på sina reservgränser och hälsan får inte säga ok (veckosvepet 14 dec).
+    const readErrors = [];
+    const noted = (e) => {
+      if (!/no such table/i.test(String((e && e.message) || e))) readErrors.push(String((e && e.message) || e).slice(0, 120));
+    };
     try {
       rows = (await db.prepare('SELECT day, source, calls, failures FROM upstream_calls WHERE day >= ?1').bind(from).all()).results || [];
-    } catch {
+    } catch (e) {
       // Tabellen skapas vid första räknade anropet.
+      noted(e);
     }
     try {
       capped = (await db.prepare('SELECT day, api, n FROM api_calls WHERE day = ?1').bind(today).all()).results || [];
-    } catch {
+    } catch (e) {
       // Likaså.
+      noted(e);
     }
     let errorRows = [];
     try {
@@ -4460,7 +4480,8 @@ async function handleHealth(env) {
     }
     const daily = withErrorCauses(evaluateHealth(rows, today, capped, DAILY_LIMITS), errorRows);
     const hourly = evaluateHours(hourRows, nowHour);
-    const health = hourly.length ? { ...daily, ok: false, problems: [...daily.problems, ...hourly] } : daily;
+    const extra = [...hourly, ...(readErrors.length ? [`D1 svarar inte: ${readErrors[0]}`] : [])];
+    const health = extra.length ? { ...daily, ok: false, problems: [...daily.problems, ...extra] } : daily;
     return jsonResponse({ ...health, checkedAt: new Date().toISOString() }, health.ok ? 200 : 503, {
       'Cache-Control': 'no-store',
     });

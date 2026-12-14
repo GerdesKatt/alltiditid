@@ -3,10 +3,18 @@ import { onRequest, resetSlShared } from '../functions/api/trafik.js';
 
 const pad = (n) => String(n).padStart(2, '0');
 
-/** Lokal tid (TZ=Europe/Stockholm) som 'YYYY-MM-DDTHH:MM:SS', m minuter från nu (+ sekunder). */
+/**
+ * Svensk tid som 'YYYY-MM-DDTHH:MM:SS', m minuter från nu (+ sekunder). Alltid Europe/Stockholm,
+ * oavsett processens TZ, så att testerna också går att köra som servern (UTC).
+ */
 export function localAt(base, minutes, seconds = 0) {
   const d = new Date(base.getTime() + minutes * 60000 + seconds * 1000);
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
+      .formatToParts(d)
+      .map((x) => [x.type, x.value])
+  );
+  return `${p.year}-${p.month}-${p.day}T${p.hour === '24' ? '00' : p.hour}:${p.minute}:${p.second}`;
 }
 
 /** Nu, avrundat till hel minut. */

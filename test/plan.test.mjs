@@ -271,15 +271,16 @@ test('Fler resor: svaret har next, och more hämtar sex efter den sista', async 
       waitUntil() {},
     });
   const first = await (await post({ to: 'Karlstad', fromId: '740098001', fromName: 'Herrängens gård' })).json();
-  // Första bussen 17:06 är den sista resans början: nästa sökning börjar 17:07.
-  assert.deepEqual(first.next, { origin: 'originId=740098001', dest: 'destId=740000006', from: '', to: 'Karlstad Centralstation', date: '2026-11-26', time: '17:07' });
+  // Resan börjar med promenaden 17:02 (ResRobots time= är när man går): nästa sökning börjar
+  // 17:03, så att en buss strax efter inte hoppas över (veckosvepet 14 dec; var 17:07).
+  assert.deepEqual(first.next, { origin: 'originId=740098001', dest: 'destId=740000006', from: '', to: 'Karlstad Centralstation', date: '2026-11-26', time: '17:03' });
   urls.length = 0;
   const more = await post({ more: first.next });
   assert.equal(more.status, 200);
   const page = await more.json();
   assert.equal(page.trips.length, 1);
   const trip = urls.find((u) => u.includes('/trip?'));
-  assert.ok(trip.includes('originId=740098001&destId=740000006&date=2026-11-26&time=17:07&numF=6'));
+  assert.ok(trip.includes('originId=740098001&destId=740000006&date=2026-11-26&time=17:03&numF=6'));
   assert.ok(!urls.some((u) => u.includes('location.name')), 'inga nya platssökningar');
   // Bara serverns egna former tas emot.
   assert.equal((await post({ more: { ...first.next, origin: 'originId=1&accessId=x' } })).status, 400);

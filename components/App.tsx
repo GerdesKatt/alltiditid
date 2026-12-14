@@ -723,7 +723,9 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
       const gone = departuresRef.current.some((d) => {
         const at = parseLocal(d.expectedAt);
         // Försvinner i just det här ticket: gick ut över gränsen mellan förra och nuvarande tick.
-        return !d.pending && at !== null && at + DEPARTED_GRACE_MS >= last && at + DEPARTED_GRACE_MS < next;
+        // Samma frist som filtret nedan (tåg 2 min), annars försvann tågraderna utan animation.
+        const grace = d.trainNumber && (d.transportMode === 'train' || d.transportMode === 'commuter') ? 2 * DEPARTED_GRACE_MS : DEPARTED_GRACE_MS;
+        return !d.pending && at !== null && at + grace >= last && at + grace < next;
       });
       last = next;
       if (gone) withTransition(() => setNow(next), { onlyNearTop: true, kind: 'gone' });
@@ -735,7 +737,14 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
   // Trafikslagen som faktiskt går från hållplatsen just nu, för valen på tavlan.
   // Det valda visas alltid, så att det går att välja bort även om det inte längre finns.
   const boardModes = useMemo(
-    () => BOARD_MODES.filter((m) => m.key === mode || departures.some((d) => d.transportMode === m.key)),
+    // Pågatåg och Krösatåg räknas under Tåg (PR 250): de ger ingen egen Pendel-knapp, och en
+    // hållplats med bara Pågatåg får knappen Tåg (veckosvepet 14 dec).
+    () =>
+      BOARD_MODES.filter(
+        (m) =>
+          m.key === mode ||
+          departures.some((d) => (m.key === 'commuter' ? d.transportMode === 'commuter' && !modeMatches(d, 'train') : modeMatches(d, m.key)))
+      ),
     [departures, mode]
   );
 
@@ -750,6 +759,10 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
     // innan nästa hämtning hinner märka det "Inväntar avgång" (Nils 11 dec 2026).
     const grace = d.trainNumber && (d.transportMode === 'train' || d.transportMode === 'commuter') ? 2 * DEPARTED_GRACE_MS : DEPARTED_GRACE_MS;
     if (!d.pending && expected !== null && expected < now - grace) {
+      return false;
+    }
+    // Står kvar högst 30 min, som servern: en tavla som slutat uppdateras ska inte visa spöktåg.
+    if (d.pending && expected !== null && expected < now - 30 * 60_000) {
       return false;
     }
 

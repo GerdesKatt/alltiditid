@@ -2,12 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { dbBoard, evaOf, knownStationHits, openBoardsRequest, stadaHits } from '../lib/germany.mjs';
 
-// Tysk tid = svensk tid; testerna körs med TZ=Europe/Stockholm.
-const toLocal = (iso) => {
-  const d = new Date(iso);
-  const p = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
-};
+// Tysk tid = svensk tid, oavsett processens TZ (testvakten kör också i UTC).
+import { localAt } from './helpers.mjs';
+const toLocal = (iso) => localAt(new Date(iso), 0).slice(0, 16);
 
 test('id och stationssökning', () => {
   assert.equal(evaOf('de:8002549'), '8002549');

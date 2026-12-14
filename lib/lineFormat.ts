@@ -96,7 +96,8 @@ export function countdownFor(item: Departure, now: number): string {
  */
 export function groupKey(item: Departure): string {
   const badge = lineBadge(item.line);
-  const trainNumber = item.transportMode === 'train' && /^\d{3,5}$/.test(badge);
+  // Pågatåg har också ett nummer per tur ("Pågatåg 1125"); pendeltågens linjer har två siffror.
+  const trainNumber = (item.transportMode === 'train' || item.transportMode === 'commuter') && /^\d{3,6}$/.test(badge);
   const line = trainNumber ? lineName(item.line, badge) || 'Tåg' : item.line;
   return `${line}|${item.destination}`;
 }
@@ -210,7 +211,8 @@ export function shownDeviation(d: Pick<Departure, 'deviation' | 'status'>): stri
   if (d.status === 'cancelled' && /^inställd$/i.test(text)) return '';
   return text
     .split(/\s*[•·]\s*/)
-    .filter((part) => part && !/^ny tid saknas\.?$/i.test(part))
+    // "Inväntar avgång/ankomst" säger tidskolumnen redan (veckosvepet 14 dec: raden sade två saker).
+    .filter((part) => part && !/^(ny tid saknas|inväntar (avgång|ankomst))\.?$/i.test(part))
     .join(' · ');
 }
 
