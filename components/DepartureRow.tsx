@@ -11,6 +11,7 @@ import { occupancyText } from '../lib/occupancy.mjs';
 import { platformMinutes, walkVerdict } from '../lib/walk.mjs';
 import { sameAsBoard } from '../lib/nextPick.mjs';
 import { doorRange } from '../lib/punctuality.mjs';
+import { modeMatches } from '../lib/modeMemory';
 import type { ShareResult } from '../lib/share';
 
 type Props = {
@@ -130,7 +131,8 @@ export default function DepartureRow({
     : `${minutesLeft} min`;
   // En enhet i tidskolumnen: minuter kvar för alla trafikslag. Bara i filtret Tåg visas bokade tåg
   // (fjärr- och regionaltåg) som på stationsskylten och biljetten: ordinarie tid stort, nedräkningen smått.
-  const booked = clockFirst && item.transportMode === 'train';
+  // Pågatåg/Krösatåg räknas som tåg här också, så att kolumnen har en enhet (veckosvepet 14 dec).
+  const booked = clockFirst && modeMatches(item, 'train');
   const countdown =
     minutesLeft === null || minutesLeft >= COUNTDOWN_MAX_MIN
       ? ''
@@ -489,7 +491,14 @@ export default function DepartureRow({
             {isCancelled ? (
               t('Inställd', 'Cancelled')
             ) : item.pending ? (
-              <span style={{ color: colors.amber, fontWeight: 700 }}>{t('Väntar på ny tid', 'Awaiting new time')}</span>
+              // Står kvar: med känd ny tid sägs den (1024 i Lund, ny tid 08:24), annars att den saknas.
+              <span style={{ color: colors.amber, fontWeight: 700 }}>
+                {isDelayed && newTime && newTime !== item.scheduledTime
+                  ? item.directionType === 'arrivals'
+                    ? t(`Inväntar ankomst · ${newTime}`, `Not arrived yet · ${newTime}`)
+                    : t(`Inväntar avgång · ${newTime}`, `Not departed yet · ${newTime}`)
+                  : t('Väntar på ny tid', 'Awaiting new time')}
+              </span>
             ) : booked ? (
               // Bokat tåg: ordinarie tid står stort ovanför.
               <>

@@ -140,3 +140,75 @@ test('nattåg: efter midnatt följs gårdagens tåg som rullar, inte kvällens m
     globalThis.fetch = realFetch;
   }
 });
+
+// ---------------------------------------------------------------------------
+// Veckosvepet 14 dec 2026 (Avgångar + data).
+// ---------------------------------------------------------------------------
+import { latestOfSameRide, laterFrom } from '../lib/plan.mjs';
+import { evaluateHours } from '../lib/health.mjs';
+import { board, localAt, minuteNow } from './helpers.mjs';
+
+test('Fler resor: en resa med inställt tåg till samma buss tar inte platsen från en som går', () => {
+  const P = (name, time) => ({ name, time, date: '2026-12-14' });
+  const ride = (line, from, to, cancelled = false) => ({ kind: 'ride', mode: 'train', line, from, to, minutes: 30, cancelled });
+  const bus = () => ({ kind: 'ride', mode: 'bus', line: 'Regionbuss 511', from: P('Hässleholm C', '10:40'), to: P('Örkelljunga', '11:15'), minutes: 35 });
+  const ok = { dep: '09:30', depDate: '2026-12-14', changes: 1, legs: [ride('Pågatåg 1208', P('Lund C', '09:30'), P('Hässleholm C', '10:05')), bus()] };
+  const off = { dep: '10:00', depDate: '2026-12-14', changes: 1, legs: [ride('Öresundståg 1030', P('Lund C', '10:00'), P('Hässleholm C', '10:33'), true), bus()] };
+  assert.deepEqual(latestOfSameRide([ok, off]).map((t) => t.dep), ['09:30']);
+});
+
+test('Fler resor: nästa sida räknas från promenadens start, inte bussens', () => {
+  const tr = { depDate: '2026-12-14', legs: [{ kind: 'walk', from: { time: '10:02', date: '2026-12-14' } }, { kind: 'ride', from: { time: '10:10', date: '2026-12-14' } }] };
+  assert.deepEqual(laterFrom([tr]), { date: '2026-12-14', time: '10:03' });
+});
+
+test('hälsan: ett avbrott som fortsätter in i nästa timme larmar, fast få anrop hunnit göras', () => {
+  const rows = [
+    { hour: '2026-12-14T08', source: 'trafiklab', calls: 200, failures: 200 },
+    { hour: '2026-12-14T09', source: 'trafiklab', calls: 4, failures: 4 },
+  ];
+  assert.equal(evaluateHours(rows, '2026-12-14T09').length, 1);
+  // Går det igen i den nya timmen: inget larm.
+  assert.equal(evaluateHours([rows[0], { ...rows[1], failures: 0 }], '2026-12-14T09').length, 0);
+});
+
+test('hälsan: D1 som inte svarar ger 503, inte ok', async () => {
+  const fail = () => {
+    throw new Error('D1_ERROR: overloaded');
+  };
+  const db = { prepare: () => ({ bind: () => ({ all: fail, run: fail, first: fail }), all: fail, run: fail, first: fail }) };
+  const { onRequest } = await import('../functions/api/trafik.js');
+  const res = await onRequest({ request: new Request('https://alltiditid.se/api/trafik?action=health'), env: { HISTORY: db }, waitUntil() {} });
+  assert.equal(res.status, 503);
+  const body = await res.json();
+  assert.equal(body.ok, false);
+});
+
+test('tavlan: Trafiklab +10 och Trafikverket utan prognos är inte "Inväntar avgång" före den nya tiden', async () => {
+  const now = minuteNow();
+  const t = (m) => localAt(now, m, 0);
+  const iso = (m) => new Date(now.getTime() + m * 60000).toISOString();
+  const train = (num, sched, real) => ({
+    scheduled: t(sched), realtime: t(real), delay: (real - sched) * 60, canceled: false, is_realtime: true,
+    route: { name: 'Ø Kalmar - Lund', designation: '803', transport_mode: 'TRAIN', direction: 'Kalmar C' },
+    trip: { trip_id: 'T' + num, technical_number: num }, agency: { name: 'Skånetrafiken' }, alerts: [],
+  });
+  globalThis.fetch = async (url, opts = {}) => {
+    const u = String(url);
+    if (u.includes('realtime-api.trafiklab.se/v1/')) {
+      return new Response(JSON.stringify({ stops: [{ id: '1', name: 'Svepstation' }], departures: [train(431, -3, 7)], arrivals: [train(431, -3, 7)] }));
+    }
+    if (u.includes('trafikverket')) {
+      if ((opts.body || '').includes('TrainStation')) return new Response(JSON.stringify({ RESPONSE: { RESULT: [{ TrainStation: [{ LocationSignature: 'Sv', AdvertisedLocationName: 'Svepstation' }] }] } }));
+      // Ingen prognos och ingen faktisk tid: Trafikverket vet inget om förseningen.
+      return new Response(JSON.stringify({ RESPONSE: { RESULT: [{ TrainAnnouncement: [{ AdvertisedTrainIdent: '431', AdvertisedTimeAtLocation: iso(-3) }] }] } }));
+    }
+    return new Response('{}', { status: 404 });
+  };
+  const env = { TRAFIKLAB_REALTIME_API_KEY: 'rt', TRAFIKVERKET_API_KEY: 'tv' };
+  const dep = (await board('action=departures&stopId=740000998&stopName=Svepstation&mode=all&direction=departures', env)).body.departures.find((d) => d.trainNumber === '431');
+  assert.ok(dep, 'tåget finns');
+  assert.equal(dep.status, 'delayed');
+  assert.ok(!dep.pending, 'den nya tiden har inte passerat');
+  assert.doesNotMatch(dep.deviation || '', /Inväntar/);
+});

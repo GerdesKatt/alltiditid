@@ -394,7 +394,16 @@ export default function DepartureBoard({
     ? []
     : mode === 'all'
     ? disruptions
-    : disruptions.filter((d) => d.lines.length === 0 || d.lines.some((l) => lineMode(l) === mode));
+    : // Okänt slag (Väder, Närtrafik, "6") visas alltid; Trafikverkets "Tåg" gäller också pendeln
+      // (signalfel Stockholm C–Odenplan). Veckosvepet 14 dec: filtret gömde dem.
+      disruptions.filter(
+        (d) =>
+          d.lines.length === 0 ||
+          d.lines.some((l) => {
+            const m = lineMode(l);
+            return m === null || m === mode || (m === 'train' && mode === 'commuter' && /^tåg$/i.test(l.trim()));
+          })
+      );
   const hasDisruption = shownDisruptions.length > 0;
 
   return (
@@ -1006,7 +1015,7 @@ function lineMode(line: string): TransportMode | null {
   const l = line.toLowerCase();
   if (l.includes('linjen') || l.startsWith('tunnelbana')) return 'subway';
   if (l.startsWith('pendeltåg')) return 'commuter';
-  if (l.startsWith('buss')) return 'bus';
+  if (l.startsWith('buss') || l.includes('flygbuss') || l.includes('expressbuss')) return 'bus';
   if (l.includes('spårv') || l.includes('tvärbana') || l.includes('lidingöbana') || l.includes('nockebybana')) return 'tram';
   if (l.includes('båt') || l.includes('färja')) return 'ferry';
   if (l.includes('tåg')) return 'train';

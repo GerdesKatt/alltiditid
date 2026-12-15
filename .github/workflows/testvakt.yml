@@ -1,8 +1,8 @@
 name: Testvakt
 
 # Varje natt: alla tester och störningsbänken, så att en gammal bugg som kommer tillbaka
-# syns innan Nils ser den. Buggpanelens tester körs också i UTC (Cloudflare kör i UTC) och
-# med en finsk telefon (Europe/Helsinki). Faller något öppnas ett ärende med etiketten
+# syns innan Nils ser den. Alla tester körs också i UTC (Cloudflare kör i UTC) och
+# buggpanelens med en finsk telefon (Europe/Helsinki). Faller något öppnas ett ärende med etiketten
 # "testvakt"; när allt är grönt igen stängs det. Gratis: ryms i GitHubs gratisminuter.
 
 on:
@@ -34,12 +34,12 @@ jobs:
         run: |
           set -o pipefail
           npm test 2>&1 | tee sv.log
-      - name: Buggpanelens tester i UTC och finsk tid
+      - name: Alla tester i UTC (som servern) och buggpanelens i finsk tid
         id: tz
         continue-on-error: true
         run: |
           set -o pipefail
-          TZ=UTC node --test test/buggpanel.test.mjs 2>&1 | tee utc.log
+          TZ=UTC node --test test/*.test.mjs 2>&1 | tee utc.log
           TZ=Europe/Helsinki node --test test/buggpanel.test.mjs 2>&1 | tee hel.log
       - name: Ärende vid fel, stäng när grönt
         run: |
