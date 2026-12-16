@@ -7,7 +7,7 @@ import { useLang } from '../lib/i18n';
 import { track } from '../lib/track';
 import type { TransportMode } from '../lib/types';
 import { appendTrips, startAlternative } from '../lib/plan.mjs';
-import { dayLabel, type StartAlt, type PlanLeg, type PlanPoint, type PlanTrip } from '../lib/plannedTrip';
+import { dayLabel, type LegNote, type StartAlt, type PlanLeg, type PlanPoint, type PlanTrip } from '../lib/plannedTrip';
 import { listKey } from '../lib/listKeys';
 import PlaceSuggest, { placeDetail, type ChosenPlace } from './PlaceSuggest';
 import { stockholmDay } from '../lib/sweTime.mjs';
@@ -396,11 +396,12 @@ export default function JourneyPlan({ goal, place, onPlace, fromId, fromName, st
     }
   }, [target]);
 
-  // Valt ett förslag: sök resan dit direkt.
+  // Valt ett förslag: sök resan dit direkt. Pågår en sökning när man trycker väntar vi in den
+  // och söker sedan (förut hände inget alls då).
   useEffect(() => {
     if (place && !loading && asked !== query && !(ticketMode && !anchor)) find();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [placeKey]);
+  }, [placeKey, loading]);
 
   // Har man redan sökt och byter tid eller start: sök om av sig själv (samma mål).
   useEffect(() => {
@@ -940,6 +941,59 @@ export function LineBadge({ leg, large = false }: { leg: Leg; large?: boolean })
   );
 }
 
+/**
+ * En störning på en del av resan. Rubriken syns, och hållplatsen när rubriken handlar om en
+ * hållplats. Tryck visar hela texten från SL eller bolaget (Nils 16 dec 2026: "Hållplats
+ * flyttad Sockengränd" sa inte vilken hållplats och gick inte att trycka på).
+ */
+function LegNoteRow({ note }: { note: LegNote }) {
+  const { t } = useLang();
+  const [open, setOpen] = useState(false);
+  const stops = note.stops || [];
+  const detail = note.detail ? inSenderName(note.detail, note.from) : '';
+  const more = Boolean(detail || stops.length);
+  const stopLine = stops.length
+    ? `${stops.length === 1 ? t('Hållplats', 'Stop') : t('Hållplatser', 'Stops')}: ${stops.slice(0, 3).join(', ')}${stops.length > 3 ? ` ${t(`och ${stops.length - 3} till`, `and ${stops.length - 3} more`)}` : ''}`
+    : '';
+  const aboutStop = /hållplats|läge|flytt|stop/i.test(note.text);
+  const head = (
+    <>
+      <span style={{ flex: 'none' }}>
+        <Icon name="alert" size={14} />
+      </span>
+      <span style={{ flex: 1, minWidth: 0 }}>
+        {inSenderName(note.text, note.from)} <span style={{ fontWeight: 400, color: colors.textDim }}>({note.from})</span>
+        {stopLine && (aboutStop || open) ? (
+          <span style={{ display: 'block', fontWeight: 400, color: colors.text }}>{stopLine}</span>
+        ) : null}
+      </span>
+      {more ? (
+        <span aria-hidden="true" style={{ flex: 'none', display: 'inline-block', fontWeight: 400, color: colors.textDim, transform: open ? 'rotate(180deg)' : 'none' }}>
+          ⌄
+        </span>
+      ) : null}
+    </>
+  );
+  const row: React.CSSProperties = { display: 'flex', gap: '4px', margin: '2px 0', color: colors.delayedText, fontWeight: 700 };
+  if (!more) return <span style={row}>{head}</span>;
+  return (
+    <span style={{ display: 'block' }}>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        style={{ ...row, width: '100%', minHeight: '32px', padding: 0, border: 'none', background: 'none', font: 'inherit', textAlign: 'left', cursor: 'pointer' }}
+      >
+        {head}
+        <span className="sr-only">{open ? t(' Dölj', ' Hide') : t(' Visa hela texten', ' Show full text')}</span>
+      </button>
+      {open && detail ? (
+        <span style={{ display: 'block', margin: '2px 0 6px 18px', fontWeight: 400, color: colors.text, whiteSpace: 'pre-line' }}>{detail}</span>
+      ) : null}
+    </span>
+  );
+}
+
 export function LegRow({ leg }: { leg: Leg }) {
   const { t } = useLang();
   if (leg.kind === 'walk') {
@@ -985,14 +1039,7 @@ export function LegRow({ leg }: { leg: Leg }) {
           <span style={{ display: 'block', color: colors.amber, fontWeight: 700 }}>{t('Måste beställas i förväg', 'Must be booked in advance')}</span>
         ) : null}
         {(leg.notes || []).map((n) => (
-          <span key={n.text} style={{ display: 'flex', gap: '4px', margin: '2px 0', color: colors.delayedText, fontWeight: 700 }}>
-            <span style={{ flex: 'none' }}>
-              <Icon name="alert" size={14} />
-            </span>
-            <span>
-              {inSenderName(n.text, n.from)} <span style={{ fontWeight: 400, color: colors.textDim }}>({n.from})</span>
-            </span>
-          </span>
+          <LegNoteRow key={n.text} note={n} />
         ))}
         <span style={{ display: 'block' }}>
           {time(leg.from)} {spotName(leg.from.name, t('start', 'start'))}

@@ -118,3 +118,32 @@ test('störningstexter: stängd busshållplats i stan hamnar inte på tåget, oc
   assert.deepEqual(out.legs[0].notes.map((n) => n.text), ['Spårarbete']);
   assert.deepEqual(out.legs[1].notes.map((n) => n.text), ['Stängd hållplats']);
 });
+
+test('störningstexter: hela texten och hållplatsen följer med, så att raden kan öppnas', () => {
+  const P = (name, time) => ({ name, time, date: '2026-12-09' });
+  const trip = {
+    depDate: '2026-12-09',
+    legs: [{ kind: 'ride', mode: 'bus', line: 'Buss 144', agency: 'SL', from: P('Herrängsplan', '09:00'), to: P('Fruängen T-bana', '09:07'), minutes: 7 }],
+  };
+  const items = [
+    {
+      id: 'sl:1',
+      from: 'SL',
+      title: 'Hållplats flyttad Sockengränd',
+      text: 'Hållplatsen Sockengränd är flyttad cirka 50 meter framåt på grund av arbete.',
+      lines: ['Buss 144'],
+      stops: ['Sockengränd'],
+      phase: 'now',
+      severity: 2,
+    },
+  ];
+  const out = legNotes(trip, items, { now: NOW });
+  assert.deepEqual(out.legs[0].notes, [
+    {
+      text: 'Hållplats flyttad Sockengränd',
+      from: 'SL',
+      detail: 'Hållplatsen Sockengränd är flyttad cirka 50 meter framåt på grund av arbete.',
+      stops: ['Sockengränd'],
+    },
+  ]);
+});
