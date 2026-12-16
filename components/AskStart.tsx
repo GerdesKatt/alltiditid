@@ -112,8 +112,11 @@ export default function AskStart({ onGoal, onStartAt, onDepartures }: Props) {
     return { name: String(p.name || text), lat: p.lat, lon: p.lon };
   }
 
-  async function go() {
-    const text = goal.trim();
+  // picked: ett förslag man tryckt på i listan. Då söker vi direkt med det (Nils 16 dec 2026:
+  // "det hände inget när jag tryckte på den").
+  async function go(picked?: ChosenPlace) {
+    const text = (picked ? picked.name : goal).trim();
+    const place = picked || goalPlace;
     if (text.length < 2) {
       setError(t('Skriv vart du ska.', 'Type where you are going.'));
       document.getElementById('fraga-vart')?.focus();
@@ -151,7 +154,7 @@ export default function AskStart({ onGoal, onStartAt, onDepartures }: Props) {
         onStartAt(null);
       }
       track('funktion', 0, from ? 'fraga_start_annan' : 'fraga_start_plats');
-      onGoal(text, goalPlace || undefined);
+      onGoal(text, place || undefined);
     } finally {
       setBusy(false);
     }
@@ -238,6 +241,7 @@ export default function AskStart({ onGoal, onStartAt, onDepartures }: Props) {
               setGoal(p.name);
               setGoalPlace(p);
               setGoalOpen(false);
+              void go(p);
             }}
           />
         ) : null}

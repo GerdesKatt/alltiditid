@@ -5,6 +5,9 @@
 import type { Anchor } from './ticket.mjs';
 import { track } from './track';
 
+/** En störning på en del av resan: rubriken, och när den finns hela texten och hållplatserna. */
+export type LegNote = { text: string; from: string; detail?: string; stops?: string[] };
+
 export type PlanPoint = { name: string; time: string; rtTime: string; track: string; date?: string; rtDate?: string; id?: string };
 export type PlanLeg =
   | { kind: 'walk'; from: PlanPoint; to: PlanPoint; minutes: number; meters: number; transfer?: boolean; wait?: number }
@@ -27,7 +30,7 @@ export type PlanLeg =
       booking?: boolean;
       wheelchairLift?: boolean;
       /** Störningar som gäller när delen går (lib/legNotes.mjs), högst två. */
-      notes?: { text: string; from: string }[];
+      notes?: LegNote[];
       /** Den bokade biljetten (tåg eller flyg) som resten av resan byggs runt. */
       anchor?: boolean;
       /** Biljettens läge från Trafikverket, när tåget följs live (sparas inte). */
