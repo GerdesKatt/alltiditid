@@ -960,6 +960,17 @@ export default function DepartureBoard({
           </a>
         </p>
       ) : null}
+      {stopId.startsWith('dk:') ? (
+        <p style={{ fontSize: 'var(--fs-2)', color: colors.textDim, margin: '12px 0 0 0' }}>
+          {t(
+            'Danmark: tiderna är tidtabellen, inte realtid. Kolla skylten på stationen. ',
+            'Denmark: times are the timetable, not live. Check the sign at the station. '
+          )}
+          <a href="https://www.rejseplanen.dk" target="_blank" rel="noopener noreferrer" className="tap-44" style={{ color: colors.textDim }}>
+            {t('Källa: Rejseplanen, licens CC BY 4.0', 'Source: Rejseplanen, licence CC BY 4.0')}
+          </a>
+        </p>
+      ) : null}
       {stopId.startsWith('de:') ? (
         <p style={{ fontSize: 'var(--fs-2)', color: colors.textDim, margin: '12px 0 0 0' }}>
           <a href="https://developers.deutschebahn.com" target="_blank" rel="noopener noreferrer" className="tap-44" style={{ color: colors.textDim }}>
