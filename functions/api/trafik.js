@@ -47,6 +47,7 @@ import { NOBIL_SEARCH, OVERPASS, PARK_RADIUS_M, overpassQuery, parseNobil, parse
 import { DB_OPENBOARDS, DB_STADA, DE_PREFIX, dbBoard, evaOf, knownStationHits, openBoardsRequest, stadaHits } from '../../lib/germany.mjs';
 import { createBadQueryMemo, tvQueryLabel } from '../../lib/tvQuery.mjs';
 import { ENTUR_CLIENT, ENTUR_GEOCODER, ENTUR_JP, ENTUR_PREFIX, enturBoard, enturBoardQuery, enturHits, enturStopId } from '../../lib/entur.mjs';
+import { DK_PREFIX, danishBoard, danishHits, danishStopId, queryKey as danishQueryKey, shardOf as danishShardOf } from '../../lib/denmark.mjs';
 import {
   DIGITRAFFIC_RAIL,
   DIGITRANSIT_GEOCODING,
@@ -5939,7 +5940,63 @@ async function nordicHits(q, context) {
     });
     return res.ok ? stadaHits(await res.json(), query, 2) : [];
   })().catch(() => []);
-  return (await Promise.all([norway, rail, local, germany])).flat();
+  // Danmark: Rejseplanens tidtabeller som statiska filer (public/danmark/sok), inga anrop utåt.
+  const denmark = (async () => {
+    const key = danishQueryKey(query);
+    if (!key) return [];
+    const list = await danishAsset(`sok/${key}.json`, env);
+    return list ? danishHits(list, query, 3) : [];
+  })().catch(() => []);
+  return (await Promise.all([norway, rail, local, germany, denmark])).flat();
+}
+
+// ---------------------------------------------------------------------------
+// Danmark (Rejseplanens GTFS, CC BY 4.0). Filerna byggs av scripts/build-denmark.mjs när sajten
+// byggs och läses via ASSETS, så de kostar inga anrop. Bara tidtabell, ingen realtid.
+// ---------------------------------------------------------------------------
+
+const danishCache = new Map();
+
+/** En fil under public/danmark/, sparad i minnet en stund. null om den saknas. */
+async function danishAsset(path, env) {
+  const hit = danishCache.get(path);
+  if (hit && hit.until > Date.now()) return hit.data;
+  if (!(env && env.ASSETS && typeof env.ASSETS.fetch === 'function')) return null;
+  let data = null;
+  try {
+    const res = await env.ASSETS.fetch(new Request(`https://assets.local/danmark/${path}`));
+    // Pages svarar med startsidan (200, HTML) för filer som saknas, så bara JSON räknas.
+    if (res.ok && String(res.headers.get('content-type') || '').includes('json')) data = await res.json();
+  } catch {
+    data = null;
+  }
+  if (danishCache.size > 60) danishCache.clear();
+  danishCache.set(path, { data, until: Date.now() + (data ? 30 * 60000 : 60000) });
+  return data;
+}
+
+/** GET action=board för en dansk plats (id "dk:<stop_id>"). */
+async function handleDanishBoard(url, env) {
+  const stopId = String(url.searchParams.get('stopId') || '');
+  const id = danishStopId(stopId);
+  if (!id) return jsonResponse({ error: 'Okänd hållplats.' }, 400);
+  const direction = url.searchParams.get('direction') === 'arrivals' ? 'arrivals' : 'departures';
+  const mode = url.searchParams.get('mode') || 'all';
+  const shard = await danishAsset(`t/${danishShardOf(id)}.json`, env);
+  if (!shard || !shard.p || !shard.p[id]) {
+    return jsonResponse({ error: 'Danmarks tidtabeller saknas just nu. Försök igen senare.' }, 503, { 'Cache-Control': 'public, max-age=60' });
+  }
+  const nowLocal = swedishDateTime(new Date().toISOString());
+  const board = danishBoard(shard, id, direction, nowLocal);
+  if (board.outOfRange && !board.departures.length) {
+    return jsonResponse({ error: 'Danmarks tidtabell har gått ut och uppdateras vid nästa bygge.' }, 503, { 'Cache-Control': 'public, max-age=60' });
+  }
+  const departures = mode === 'all' ? board.departures : board.departures.filter((d) => d.transportMode === mode);
+  return jsonResponse(
+    { departures, source: 'rejseplanen', timetableOnly: true, updatedAt: new Date().toISOString() },
+    200,
+    { 'Cache-Control': 'public, max-age=30' }
+  );
 }
 
 /** GET action=board för en norsk eller finsk hållplats. */
@@ -6251,6 +6308,8 @@ async function route(context) {
     if (action === 'board' && String(url.searchParams.get('stopId') || '').startsWith(SWEDISH_PORT_PREFIX)) return await handleSwedishFerryBoard(url, context);
     // Norge (Entur) och Finland (Digitraffic, Digitransit) har egna källor utan Trafiklab-nyckel.
     if (action === 'board' && isNordicStop(url.searchParams.get('stopId'))) return await handleNordicBoard(url, env, context);
+    // Danmark: tidtabellen ur sajtens egna filer (Rejseplanens GTFS), ingen nyckel.
+    if (action === 'board' && String(url.searchParams.get('stopId') || '').startsWith(DK_PREFIX)) return await handleDanishBoard(url, env);
   } catch {
     return jsonResponse({ error: 'Ett fel uppstod vid hämtning av trafikdata.' }, 500);
   }
