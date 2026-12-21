@@ -15,8 +15,8 @@ type TrainStop = {
   lon?: number;
   track?: string;
   cancelled?: boolean;
-  departure?: { scheduled: string; estimated?: string; actual?: string };
-  arrival?: { scheduled: string; estimated?: string };
+  departure?: { scheduled: string; estimated?: string; actual?: string; date?: string };
+  arrival?: { scheduled: string; estimated?: string; date?: string };
 };
 type TrainData = { number: string; date: string; product?: string; operator?: string; to?: string; stops: TrainStop[] };
 
@@ -221,13 +221,15 @@ export default function TicketPicker({ goal, onAnchor, near = null }: Props) {
           number: train.number,
           label: `${t('Tåg', 'Train')} ${train.number}`,
           operator: [train.operator, product].filter(Boolean).join(' · ') || undefined,
-          date: train.date,
+          // Nattåg: påstigning och ankomst kan ligga dygnet efter tågets startdag.
+          date: from.departure.date || train.date,
+          ...(from.departure.date && from.departure.date !== train.date ? { trainDate: train.date } : {}),
           dep: from.departure.scheduled,
           from: from.name,
           track: from.track || '',
           to: to.name,
           arr: (to.arrival || to.departure)?.scheduled,
-          arrDate: train.date,
+          arrDate: (to.arrival || to.departure)?.date || train.date,
           margin,
           ...(on ? { onboard: true } : {}),
         },

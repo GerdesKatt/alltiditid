@@ -16,6 +16,8 @@ export type Anchor = {
   to: string;
   arr?: string;
   arrDate?: string;
+  /** Tågets startdag hos Trafikverket när påstigningen är dygnet efter (nattåg). */
+  trainDate?: string;
   /** Minuter man bör vara på plats före avgång. */
   margin: number;
   /** Flygplatsens IATA-kod, för att följa flyget. */

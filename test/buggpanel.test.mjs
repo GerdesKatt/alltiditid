@@ -212,3 +212,88 @@ test('tavlan: Trafiklab +10 och Trafikverket utan prognos är inte "Inväntar av
   assert.ok(!dep.pending, 'den nya tiden har inte passerat');
   assert.doesNotMatch(dep.deviation || '', /Inväntar/);
 });
+
+// ---------------------------------------------------------------------------
+// Veckosvepet 21 dec 2026 (Min resa + biljett + midnatt/sommartid).
+// ---------------------------------------------------------------------------
+import { trainJourney } from '../lib/trains.mjs';
+import { journeyLine } from '../lib/journeyLine.mjs';
+import { missedTransfer } from '../lib/plan.mjs';
+
+const tvAnn = (sig, act, time, actual) => ({ AdvertisedTrainIdent: '94', LocationSignature: sig, ActivityType: act, Advertised: true, AdvertisedTimeAtLocation: `${time}+01:00`, ...(actual ? { TimeAtLocation: `${actual}+01:00` } : {}), ProductInformation: [{ Description: 'SJ Nattåg' }] });
+
+test('nattåg: varje station har sitt eget datum, så biljetten får rätt ankomstdag', () => {
+  const j = trainJourney(
+    [tvAnn('Cst', 'Avgang', '2026-12-21T18:11'), tvAnn('U', 'Ankomst', '2026-12-22T02:10'), tvAnn('U', 'Avgang', '2026-12-22T02:15'), tvAnn('Lå', 'Ankomst', '2026-12-22T09:52')],
+    (s) => s,
+    '2026-12-21T17:00'
+  );
+  assert.equal(j.stops[0].departure.date, '2026-12-21');
+  assert.equal(j.stops[1].departure.date, '2026-12-22');
+  assert.equal(j.stops[2].arrival.date, '2026-12-22');
+});
+
+test('biljett: "Flyg 1415" är inget tåg, "SK 0403" blir SK403, bolagsnamn och "Tåg:" är tåg', () => {
+  assert.equal(parseTicket('Flyg 1415'), null);
+  assert.deepEqual(parseTicket('SK 0403'), { kind: 'flight', number: 'SK403' });
+  for (const s of ['Tåg: 94', 'Tågnummer 94', 'tåg nummer 94', 'Mälartåg 94', 'Öresundståg 94', 'Norrtåg 94', 'Snabbtåg 94', 'MTR 94']) {
+    assert.deepEqual(parseTicket(s), { kind: 'train', number: '94' }, s);
+  }
+});
+
+test('tidslinjen: en resa över 18 h med datum på punkterna får en linje', () => {
+  const trip = { depDate: '2026-12-21', legs: [{ kind: 'ride', mode: 'train', from: { time: '18:11', date: '2026-12-21' }, to: { time: '13:56', date: '2026-12-22' } }] };
+  const line = journeyLine(trip, at('2026-12-21', '20:00'));
+  assert.ok(line);
+  assert.equal(line.end - line.start, (19 * 60 + 45) * 60_000);
+});
+
+test('byte: promenaden mellan bussarna räknas, ett byte på samma plats gör det inte', () => {
+  const ride = (dep, arr) => ({ kind: 'ride', from: { time: dep, date: '2026-12-21' }, to: { time: arr, date: '2026-12-21' } });
+  assert.equal(missedTransfer([ride('09:50', '10:05'), { kind: 'walk', minutes: 4 }, ride('10:08', '10:30')]), true);
+  assert.equal(missedTransfer([ride('09:50', '10:05'), { kind: 'walk', minutes: 1, transfer: true }, ride('10:08', '10:30')]), false);
+  assert.equal(missedTransfer([ride('09:50', '10:05'), ride('10:08', '10:30'), { kind: 'walk', minutes: 10 }]), false);
+});
+
+test('Min resa: bussen som följs live är framme vid sin tid, inte "Inte framme än"', () => {
+  const trip = {
+    depDate: '2026-12-21',
+    legs: [
+      { kind: 'ride', mode: 'bus', line: '4', live: { arrived: false, departed: true }, from: { name: 'A', time: '08:00', date: '2026-12-21' }, to: { name: 'Centrum', time: '08:10', date: '2026-12-21' } },
+      { kind: 'ride', mode: 'bus', line: '7', from: { name: 'Centrum', time: '08:14', date: '2026-12-21' }, to: { name: 'B', time: '08:30', date: '2026-12-21' } },
+    ],
+  };
+  const step = nextStep(trip, at('2026-12-21', '08:12'));
+  assert.equal(step.kind, 'change');
+  assert.equal(step.departsIn, 2);
+});
+
+test('Mitt tåg dagtid: gårdagens nattåg som rullar vinner över kvällens som inte har gått', async () => {
+  const { onRequest } = await import('../functions/api/trafik.js');
+  const NOW = Date.parse('2026-12-22T06:30:00Z'); // 07:30 svensk tid den 22/12
+  const RealDate = Date;
+  globalThis.Date = class extends RealDate {
+    constructor(...a) {
+      if (a.length === 0) super(NOW);
+      else super(...a);
+    }
+    static now() {
+      return NOW;
+    }
+  };
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const body = String((init && init.body) || '');
+    if (body.includes('TrainStation')) return new Response(JSON.stringify({ RESPONSE: { RESULT: [{ TrainStation: [{ LocationSignature: 'Cst', AdvertisedLocationName: 'Stockholm C' }, { LocationSignature: 'Lå', AdvertisedLocationName: 'Luleå C' }] }] } }));
+    const d = /ScheduledDepartureDateTime" value="([\d-]+)"/.exec(body)?.[1];
+    const list = d === '2026-12-21' ? [tvAnn('Cst', 'Avgang', '2026-12-21T18:11', '2026-12-21T18:12'), tvAnn('Lå', 'Ankomst', '2026-12-22T09:52')] : d === '2026-12-22' ? [tvAnn('Cst', 'Avgang', '2026-12-22T18:11'), tvAnn('Lå', 'Ankomst', '2026-12-23T09:52')] : [];
+    return new Response(JSON.stringify({ RESPONSE: { RESULT: [{ TrainAnnouncement: list }] } }));
+  };
+  try {
+    const res = await onRequest({ request: new Request('https://alltiditid.se/api/trafik?action=train&number=94'), env: { TRAFIKVERKET_API_KEY: 'x', TRAFIKLAB_REALTIME_API_KEY: 'y' }, waitUntil() {} });
+    assert.equal((await res.json()).date, '2026-12-21');
+  } finally {
+    globalThis.Date = RealDate;
+    globalThis.fetch = realFetch;
+  }
+});

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { myTrainFor } from '../lib/myTrain';
 import type { MyTrain } from '../lib/myTrain';
 import { arrivalAt, BYTE_EVENT, loadByte, publishByteMargin, storeByte, verdict } from '../lib/byte';
 import { recordArrival, recordArrivalWeek } from '../lib/receipts';
@@ -211,6 +212,9 @@ export default function MyTrainCard({
       // Varken delning eller urklipp: inget att göra.
     }
   }
+
+  // Gårdagens tåg (nattåget) visas tills det har kommit fram, sedan går kortet undan.
+  if (journey && homeArrived && train.date && train.date < myTrainFor(train.number).date) return null;
 
   return (
     <section

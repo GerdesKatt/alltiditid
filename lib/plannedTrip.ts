@@ -81,7 +81,10 @@ export function loadPlannedTrip(now = Date.now()): PlannedTrip | null {
     if (!raw) return null;
     const p = JSON.parse(raw) as PlannedTrip;
     if (!p || !p.trip || !p.trip.legs) return null;
-    const done = at(p.trip.arrDate || p.trip.depDate, p.trip.arr);
+    let done = at(p.trip.arrDate || p.trip.depDate, p.trip.arr);
+    // Äldre sparade nattresor har ankomstdag = avgångsdag: framme före avgång betyder dygnet efter.
+    const start = at(p.trip.depDate, p.trip.dep);
+    if (Number.isFinite(start) && done < start) done += 24 * 60 * 60_000;
     // Ett tåg som följs live kan bli timmar sent: kortet släpper det när tåget har kommit.
     const keep =
       p.anchor && p.anchor.kind === 'train' && !p.anchor.manual

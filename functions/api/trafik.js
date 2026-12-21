@@ -15,7 +15,7 @@ import { stopsAfter } from '../../lib/transferMatch.mjs';
 import { searchCoachOperators } from '../../lib/coachOperators.mjs';
 import { pickSearchHits, rankSearchHits, stationBase } from '../../lib/searchHits.mjs';
 import { destinationCandidates, laterFrom, latestOfSameRide, longFirstWalk, longWait, withLaterStart, mapTrips, mergeStarts, minusMinutes, nameEnds, pickDestination, safeEnd, withStartWalk } from '../../lib/plan.mjs';
-import { stockholmClock, stockholmDay } from '../../lib/sweTime.mjs';
+import { parseStockholm, stockholmClock, stockholmDay } from '../../lib/sweTime.mjs';
 import { SURE, geoapifyPlaces, kmBetween, photonPlaces, placeScore, rankPlaces, splitAddress } from '../../lib/places.mjs';
 import { findInShard, shardKey } from '../../lib/addressBook.mjs';
 import { correctName, correctQuery, correctionTarget, prepareNames, restoreDiacritics, shardsFor, swedishForms, vowelShardsFor } from '../../lib/spelling.mjs';
@@ -712,6 +712,9 @@ async function handleTrain(url, keys, context) {
     if (night) dates.unshift(yesterday);
     else if (!askedOk) dates.push(yesterday);
   }
+  // Dagtid utan valt datum: dagens tåg som inte har gått får vänta på svaret för i går, så att
+  // den som sitter på gårdagens nattåg (framme 07–10) ser sitt tåg (buggpanelen 21 dec 2026).
+  let notYet = null;
   for (const date of dates) {
     const filter = `<AND>
         <EQ name="AdvertisedTrainIdent" value="${number}" />
@@ -735,9 +738,14 @@ async function handleTrain(url, keys, context) {
       }
     }
     // Gårdagens tåg bara om det fortfarande är på väg: har gått från start men inte kommit fram.
-    if (date !== today && journey.stops.every((st) => st.passed)) continue;
-    // Nattens första försök: gårdagens tåg som aldrig gick ska inte skymma dagens.
-    if (night && date === yesterday && date !== asked && !journey.stops.some((st) => st.passed)) continue;
+    // Ett uttryckligen valt datum (Mitt tåg från i går) visas även när det har kommit fram.
+    if (date !== today && date !== asked && journey.stops.every((st) => st.passed)) continue;
+    // Gårdagens tåg som aldrig gick ska inte skymma dagens.
+    if (date === yesterday && date !== asked && !journey.stops.some((st) => st.passed)) continue;
+    if (!askedOk && !night && date === today && dates.includes(yesterday) && !journey.stops.some((st) => st.passed)) {
+      notYet = { date, journey };
+      continue;
+    }
     // Tågets GPS-läge från Trafikverket (TrainPosition): karta och "står still" mellan stationer.
     // Ändrar aldrig vilka stationer som är passerade; tiderna gäller (backendpanelen runda 2).
     const underway = journey.stops.some((st) => st.passed) && !journey.stops.every((st) => st.passed);
@@ -747,6 +755,9 @@ async function handleTrain(url, keys, context) {
       200,
       { 'Cache-Control': 'public, max-age=30' }
     );
+  }
+  if (notYet) {
+    return jsonResponse({ number, date: notYet.date, ...notYet.journey, updatedAt: nowIso }, 200, { 'Cache-Control': 'public, max-age=30' });
   }
   return jsonResponse({ error: askedOk && asked !== today ? `Hittade inget tåg ${number} den dagen.` : `Hittade inget tåg ${number} i dag.` }, 404);
 }
@@ -2723,6 +2734,16 @@ async function tightenChanges(trips, origin, rr, clean) {
   return latestOfSameRide(out).sort((a, b) => `${a.depDate} ${a.dep}`.localeCompare(`${b.depDate} ${b.dep}`));
 }
 
+/** Bussen från närmaste hållplats: vald tid plus promenaden, med rätt dygn över midnatt. */
+function busWhenAt(date, time, minutes) {
+  const ms = date ? parseStockholm(`${date}T${time}`) : NaN;
+  if (Number.isFinite(ms)) {
+    const later = ms + minutes * 60_000;
+    return `&date=${stockholmDay(later)}&time=${stockholmClock(later)}`;
+  }
+  return `${date ? `&date=${date}` : ''}&time=${minusMinutes(time, -minutes)}`;
+}
+
 async function handlePlan(request, keys, context) {
   if (request.method !== 'POST') {
     return jsonResponse({ error: 'Använd POST.' }, 405, { Allow: 'POST' });
@@ -2964,7 +2985,7 @@ async function handlePlan(request, keys, context) {
           const busWhen = arrive
             ? when
             : time
-              ? `${date ? `&date=${date}` : ''}&time=${minusMinutes(time, -minutes)}`
+              ? busWhenAt(date, time, minutes)
               : `&date=${stockholmDay(nowMs + minutes * 60_000)}&time=${stockholmClock(nowMs + minutes * 60_000)}`;
           const bus = mapTrips(await rr(`trip?originId=${stop.extId}&${destPart}${busWhen}&numF=3&passlist=0`), { clean: (n) => cleanPlaceName(n) || n });
           const stopName = cleanPlaceName(stop.name) || stop.name;

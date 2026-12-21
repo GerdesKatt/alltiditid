@@ -513,3 +513,48 @@ SCENARIOS.push({
   at: [['23:55', {}, { plan: { must: ['00:20'], not: ['\nFramme', '(kortet visas inte)'] } }]],
   good: 'Bussen går 00:20, 30 min sent. Inte Framme och inte borta.',
 });
+
+// Veckosvepet 21 dec 2026 (Min resa): promenaden hem räknades in i bytet, en inställd del
+// längre fram syntes inte, och kortet sade Framme med promenaden kvar.
+function busThenWalk({ metroCancelled = false } = {}) {
+  const p = busTrip();
+  const legs = p.trip.legs.filter((l) => !l.transfer).map((l) => (l.mode === 'subway' ? { ...l, from: { ...l.from, time: '08:24' }, cancelled: metroCancelled } : l));
+  legs.push({ kind: 'walk', from: B('T-Centralen', '740003', '08:46'), to: B('Jobbet', '', '08:55'), minutes: 9, meters: 700 });
+  return { ...p, to: 'Jobbet', trip: { ...p.trip, arr: '08:55', legs } };
+}
+SCENARIOS.push(
+  {
+    id: 'byte-samma-hallplats-promenad-sist',
+    title: 'Bussen 2 min sen, byte på samma hållplats, sedan 9 min promenad hem',
+    noMyTrain: true,
+    planned: () => busThenWalk(),
+    respond: trips({
+      bus: [
+        stop('Herrängens gård', '740001', { departure: { scheduled: '08:12', estimated: '08:14', delay: 2 } }, { passed: true }),
+        stop('Fruängen', '740002', { arrival: { scheduled: '08:22', estimated: '08:23', delay: 1 } }),
+      ],
+      metro: [stop('Fruängen', '740002', { departure: { scheduled: '08:24', delay: 0 } }), stop('T-Centralen', '740003', { arrival: { scheduled: '08:46', delay: 0 } })],
+    }),
+    at: [['08:18', {}, { plan: { not: ['Du hinner inte'] } }]],
+    good: 'Bussen hinner till T-banan: ingen varning om bytet.',
+  },
+  {
+    id: 'installd-del-langre-fram',
+    title: 'T-banan längre fram i resan är inställd',
+    noMyTrain: true,
+    planned: () => busThenWalk({ metroCancelled: true }),
+    // T-banan går inte att följa live: bara ResRobots markering från sökningen finns.
+    respond: (url) => (url.includes('line=Tunnelbana') || (url.includes('action=trip&') && !url.includes('buss144')) ? null : trips({ bus: busOnTime(false), metro: metroOnTime })(url)),
+    at: [['08:02', {}, { plan: { must: ['är inställd'] } }]],
+    good: 'Säger direkt att T-banan är inställd och att man ska söka en ny resa.',
+  },
+  {
+    id: 'promenad-kvar-efter-sista-delen',
+    title: 'Av T-banan 08:46, 9 min promenad kvar till jobbet',
+    noMyTrain: true,
+    planned: () => busThenWalk(),
+    respond: trips({ bus: busOnTime(true), metro: metroOnTime.map((s) => ({ ...s, passed: true })) }),
+    at: [['08:50', {}, { plan: { must: ['Gå till Jobbet'], not: ['\nFramme\n'] } }]],
+    good: 'Gå till Jobbet, framme 08:55. Inte Framme förrän promenaden är gjord.',
+  }
+);
