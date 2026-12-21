@@ -69,7 +69,7 @@ function useAnchorLive(anchor: Anchor | undefined, now: number): { live: Live | 
       if (!anchor) return;
       try {
         if (anchor.kind === 'train') {
-          const res = await fetch(`/api/trafik?action=train&number=${encodeURIComponent(anchor.number)}&date=${anchor.date}`);
+          const res = await fetch(`/api/trafik?action=train&number=${encodeURIComponent(anchor.number)}&date=${anchor.trainDate || anchor.date}`);
           if (!res.ok) {
             if (active) setLastFail(Date.now());
             return;
@@ -271,9 +271,18 @@ export default function PlannedTripCard({ planned, now, onRemove, onUpdate }: Pr
     if (landed && now > landed + 60 * 60_000) return null;
     if (!fl?.live && now > at(anchor.date, fl?.from.rtTime || anchor.dep) + 60 * 60_000) return null;
   }
+  // En vanlig resa som är framme sedan en timme går undan, även om appen stått öppen över natten
+  // (loadPlannedTrip gör samma sak vid nästa start).
+  if (step.kind === 'done' && (!anchor || anchor.manual)) {
+    const date = trip.arrDate || trip.depDate;
+    let arrived = at(date, trip.arr);
+    if (arrived < at(trip.depDate, trip.dep)) arrived += 24 * 60 * 60_000;
+    if (now > arrived + 60 * 60_000) return null;
+  }
   const hhmm = (ms: number) =>
     new Date(ms).toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' });
-  const soon = (n: number) => today && n < 120;
+  // Nedräkning när det är under två timmar kvar, även över midnatt (nattbussen 00:05 kl 23:59).
+  const soon = (n: number) => n < 120;
 
   const place = (name: string) => shortPlace(spotName(name, t('målet', 'your destination')));
   // Det stora: vad du ska göra härnäst. Före resan när du ska gå, under resan när du kliver av.
@@ -372,6 +381,16 @@ export default function PlannedTripCard({ planned, now, onRemove, onUpdate }: Pr
   } else {
     const flight = trip.legs.find((l) => l.kind === 'ride' && l.anchor && l.mode === 'flight') as Ride | undefined;
     big = flight?.live?.arrived ? t('Landat', 'Landed') : t('Framme', 'Arrived');
+    // Promenaden sist är kvar: inte framme förrän den är gjord.
+    const tail = trip.legs[trip.legs.length - 1];
+    if (!flight?.live?.arrived && tail && tail.kind === 'walk' && trip.arr) {
+      let end = at(trip.arrDate || trip.depDate, trip.arr);
+      if (end < at(trip.depDate, trip.dep)) end += 24 * 60 * 60_000;
+      if (now < end) {
+        big = t(`Gå till ${place(planned.to)}`, `Walk to ${place(planned.to)}`);
+        sub = t(`Framme ${trip.arr}`, `Arriving ${trip.arr}`);
+      }
+    }
   }
 
   const ride = step.kind === 'done' || (step.kind === 'riding' && step.ride.anchor && step.ride.mode === 'flight') ? null : step.ride;
@@ -481,12 +500,19 @@ export default function PlannedTripCard({ planned, now, onRemove, onUpdate }: Pr
   }
   // Buss, T-bana eller pendel i resan som följs live (inte biljetten, den har sina egna rader ovan).
   const cur = step.kind === 'done' ? null : step.ride;
+  // En inställd del längre fram (även utan live, ResRobot sätter den vid sökningen): säg det direkt.
+  const ahead = cur ? trip.legs.slice(trip.legs.indexOf(cur)) : [];
+  const offRide = ahead.find((l) => l.kind === 'ride' && (l as Ride).cancelled && l !== anchorRide) as Ride | undefined;
+  if (offRide && !anchorCancelled) {
+    const what = `${line(offRide)} ${time(offRide.from)}`;
+    if (offRide === cur) big = t('Inställd', 'Cancelled');
+    const note = t(`${what} från ${place(offRide.from.name)} är inställd. Sök en ny resa.`, `${what} from ${place(offRide.from.name)} is cancelled. Find a new trip.`);
+    sub = offRide === cur || !sub ? note : `${sub} ${note}`;
+    hurry = true;
+  }
   if (cur && cur !== anchorRide && cur.live && !anchorCancelled) {
-    const what = `${line(cur)} ${time(cur.from)}`;
     if (cur.cancelled) {
-      big = t('Inställd', 'Cancelled');
-      sub = t(`${what} från ${place(cur.from.name)} är inställd. Sök en ny resa.`, `${what} from ${place(cur.from.name)} is cancelled. Find a new trip.`);
-      hurry = true;
+      // Sagt ovan.
     } else if (step.kind !== 'riding') {
       const depLate = lateMinutes(cur.from.time, cur.from.rtTime);
       // Trafikbolagets störningstext på turen ("Omledning via …"), testskotten 9 dec 2026.
@@ -503,7 +529,8 @@ export default function PlannedTripCard({ planned, now, onRemove, onUpdate }: Pr
     const nxt = after.find((l) => l.kind === 'ride') as Ride | undefined;
     if (nxt && !cur.cancelled && cur.to.rtTime) {
       const date = cur.to.date || trip.depDate;
-      const walk = after.find((l) => l.kind === 'walk')?.minutes || 0;
+      // Bara promenaden mellan delarna, inte den sista hem (buggpanelen 21 dec 2026).
+      const walk = after.slice(0, after.indexOf(nxt)).reduce((n, l) => n + (l.kind === 'walk' ? l.minutes || 0 : 0), 0);
       if (atLive(date, cur.to.time, cur.to.rtTime) + walk * 60_000 > atLive(nxt.from.date || date, nxt.from.time, nxt.from.rtTime)) {
         const miss = t(`Du hinner inte ${line(nxt)} ${time(nxt.from)} med förseningen. Ta nästa från ${place(nxt.from.name)}.`, `You won't make ${line(nxt)} at ${time(nxt.from)} with the delay. Take the next one from ${place(nxt.from.name)}.`);
         sub = sub ? `${sub} ${miss}` : miss;
@@ -528,7 +555,7 @@ export default function PlannedTripCard({ planned, now, onRemove, onUpdate }: Pr
   const nextRide = afterAnchor.find((l) => l.kind === 'ride') as Ride | undefined;
   if (anchorRide && nextRide && !anchorCancelled && (anchorRide.to.rtTime || anchorRide.live?.unknown) && step.kind !== 'done' && !(step.kind === 'change' && step.ride === nextRide)) {
     const date = anchorRide.to.date || trip.depDate;
-    const walk = afterAnchor.find((l) => l.kind === 'walk')?.minutes || 0;
+    const walk = afterAnchor.slice(0, afterAnchor.indexOf(nextRide)).reduce((n, l) => n + (l.kind === 'walk' ? l.minutes || 0 : 0), 0);
     const ready = anchorRide.to.rtTime ? atLive(date, anchorRide.to.time, anchorRide.to.rtTime) + walk * 60_000 : Infinity;
     const leaves = at(nextRide.from.date || date, time(nextRide.from));
     if (ready > leaves) {

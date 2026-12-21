@@ -20,10 +20,10 @@ export function loadMyTrain(): MyTrain | null {
   try {
     const t = JSON.parse(window.localStorage.getItem(KEY) || 'null');
     if (!t || !/^\d{1,6}$/.test(String(t.number))) return null;
-    // Ett tåg från i går gäller bara om det fortfarande kan vara på väg (efter midnatt).
+    // Ett tåg från i går gäller till mitt på dagen: nattåg kommer fram 07–10 (buggpanelen 21 dec 2026).
     const d = String(t.date || '');
     const yesterday = new Date(Date.parse(`${today()}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
-    if (d !== today() && !(d === yesterday && stockholmHour(Date.now()) < 4)) return null;
+    if (d !== today() && !(d === yesterday && stockholmHour(Date.now()) < 12)) return null;
     return { number: String(t.number), date: d, ...(typeof t.off === 'string' && t.off ? { off: t.off } : {}) };
   } catch {
     return null;
