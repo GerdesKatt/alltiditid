@@ -1,0 +1,9 @@
+# Väckarklocka för övervakningen (se index.mjs). Skapas en gång i Cloudflare,
+# antingen med "npx wrangler deploy" härifrån eller genom att klistra in index.mjs
+# i en ny worker i Cloudflares instrumentpanel.
+name = "alltiditid-vackning"
+main = "index.mjs"
+compatibility_date = "2026-12-01"
+
+[triggers]
+crons = ["7,37 * * * *"]
