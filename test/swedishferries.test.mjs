@@ -85,3 +85,20 @@ test('bevakningen sparar bara rader med tider och datum', async () => {
   assert.deepEqual(lines, ['16.00 22.55/23.00', 'Jultrafik 24/12 2026']);
   assert.deepEqual(lineDiff(lines, ['16.30 23.20/23.25', 'Jultrafik 24/12 2026']), { added: ['16.30 23.20/23.25'], removed: ['16.00 22.55/23.00'] });
 });
+
+test('Gabriella på dockning 4–20/4 2027: bara Viking Cinderella varannan dag', () => {
+  const hel = (dir) => SAILINGS.filter((s) => s.route === 'vl-hel' && s.dir === dir);
+  const sailsOn = (dir, date) => hel(dir).filter((s) => runsOn(s, date)).map((s) => shipOn(s, date));
+  // Sista tur före dockningen: Gabriella från Stockholm 3/4, sedan Cinderella 4/4.
+  assert.deepEqual(sailsOn('dep', '2027-04-03'), ['Gabriella']);
+  assert.deepEqual(sailsOn('dep', '2027-04-04'), ['Viking Cinderella']);
+  assert.deepEqual(sailsOn('arr', '2027-04-03'), ['Gabriella']);
+  for (const d of ['2027-04-05', '2027-04-11', '2027-04-19']) {
+    assert.deepEqual(sailsOn('dep', d), [], `ingen avgång ${d}`);
+    assert.deepEqual(sailsOn('arr', d), [], `ingen ankomst ${d}`);
+  }
+  assert.deepEqual(sailsOn('dep', '2027-04-12'), ['Viking Cinderella']);
+  // Åter från Helsingfors 20/4 kl. 17: i Stockholm 21/4 och därifrån samma dag.
+  assert.deepEqual(sailsOn('arr', '2027-04-21'), ['Gabriella']);
+  assert.deepEqual(sailsOn('dep', '2027-04-21'), ['Gabriella']);
+});
