@@ -1,6 +1,8 @@
 name: Övervakning
 
-# Frågar sajten och hälsokontrollen var 30:e minut. Är något fel öppnas ett
+# Frågar sajten och hälsokontrollen var 30:e minut. GitHubs eget schema blir
+# ofta försenat, så workern i workers/vackning startar också flödet från
+# Cloudflare. Är något fel öppnas ett
 # ärende med etiketten "larm" (du får det som avisering från GitHub); när allt
 # är bra igen stängs ärendet. Hälsokontrollen gör inga externa anrop och kostar
 # ingen kvot. Kör den för hand under Actions → Övervakning → Run workflow.
