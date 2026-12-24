@@ -6,7 +6,11 @@ import { recordArrival, recordArrivalWeek } from '../lib/receipts';
 import type { Connection, SavedByte } from '../lib/byte';
 import { colors, fonts } from './styles';
 import { compensationLink } from '../lib/compensation';
-import { compensationShare, isLongRoute, routeKm } from '../lib/compensationRule.mjs';
+import { isLongRoute, routeKm } from '../lib/compensationRule.mjs';
+import { transitClaim } from '../lib/claims.mjs';
+import { dropEstimatedClaim, saveClaim } from '../lib/claimStore';
+import ClaimBox from './ClaimBox';
+import { trainClaimId } from './TripClaim';
 import { buildArrivalMessage, pickupLink } from '../lib/arrivalMessage.mjs';
 import { track } from '../lib/track';
 import TellFriend from './TellFriend';
@@ -145,10 +149,36 @@ export default function MyTrainCard({
   const arrived = Boolean(arr?.actual) || Boolean(target?.passed);
   const lateBy = arr?.delay || 0;
   const longRoute = isLongRoute({ km: routeKm(journey?.stops || []), product: journey?.product, operator: journey?.operator });
-  const share = compensationShare(lateBy, longRoute);
-  const compensation = share > 0;
   // Bolagets egen ansökan, när vi vet vilket bolag som kör tåget.
-  const claim = compensationLink(journey?.operator, journey?.product);
+  const link = compensationLink(journey?.operator, journey?.product);
+  const claimDate = journey?.date || train.date;
+  const claimId = trainClaimId(train.number, claimDate);
+  // Innan tåget har gått är en sen prognos inget att söka för än.
+  const underway = Boolean(journey?.stops.some((s) => s.passed));
+  const claim =
+    journey && target && !tl?.unknown && (trainCancelled || underway)
+      ? transitClaim({
+          id: claimId,
+          date: claimDate,
+          what: `${journey.product} ${journey.number}`,
+          to: target.name,
+          sched: arr?.scheduled,
+          actual: arrived ? shown || arr?.scheduled : '',
+          late: lateBy,
+          cancelled: trainCancelled,
+          estimated: !arrived,
+          long: longRoute,
+          reason: tl?.reason,
+          company: link.name,
+          url: link.url,
+        })
+      : null;
+  const claimKey = claim ? JSON.stringify(claim) : '';
+  useEffect(() => {
+    // Kortet försvinner nästa dag, men man har två månader på sig: kravet läggs i Min resa.
+    if (claimKey) saveClaim(JSON.parse(claimKey));
+    else if (arrived) dropEstimatedClaim(claimId);
+  }, [claimKey, arrived, claimId]);
 
   // Dela ankomst: till den som hämtar, med stationen man kliver av på (inte bytet).
   const home = offStop || last;
@@ -368,39 +398,7 @@ export default function MyTrainCard({
         </div>
       ) : null}
 
-      {compensation ? (
-        <div
-          style={{
-            margin: '10px 0 0',
-            padding: '10px 12px',
-            borderRadius: 'var(--radius-control)',
-            backgroundColor: colors.delayedBg,
-            border: `1px solid ${colors.delayedBorder}`,
-            fontSize: 'var(--fs-2)',
-            lineHeight: 1.45,
-          }}
-        >
-          <strong style={{ display: 'block', color: colors.delayedText }}>
-            {arrived
-              ? t(`${lateBy} min sent till ${target?.name}`, `${lateBy} min late to ${target?.name}`)
-              : t(`Väntas bli ${lateBy} min sent till ${target?.name}`, `Expected ${lateBy} min late to ${target?.name}`)}
-          </strong>
-          {t(
-            // Aldrig ett löfte: periodkort ger mindre, och vid t.ex. oväder kan bolaget säga nej.
-            `Du kan ha rätt till ${share} % av biljettpriset, mindre med periodkort. Bolaget avgör.`,
-            `You may be entitled to ${share}% of the fare, less with a season ticket. The operator decides.`
-          )}{' '}
-          <a
-            href={claim.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={() => track('funktion', 0, 'ersattning_sok')}
-            style={{ fontWeight: 700, color: colors.delayedText }}
-          >
-            {claim.name ? t(`Så söker du hos ${claim.name}`, `How to claim from ${claim.name}`) : t('Så ansöker du', 'How to claim (in Swedish)')}
-          </a>
-        </div>
-      ) : null}
+      {claim ? <ClaimBox claim={claim} headline={!claim.cancelled} /> : null}
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '12px' }}>
         {notFound ? null : (

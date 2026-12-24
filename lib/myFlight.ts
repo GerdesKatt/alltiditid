@@ -4,12 +4,13 @@ import { track } from './track';
  * boarding och när man senast bör vara vid säkerhetskontrollen. Försvinner av sig
  * själv några timmar efter avgång. Sparas bara i webbläsaren.
  */
-export type MyFlight = { airport: string; flightId: string; scheduledAt: string };
+/** `expectedAt`: senaste nya avgångstiden, så att ett flyg som är timmar sent ligger kvar. */
+export type MyFlight = { airport: string; flightId: string; scheduledAt: string; expectedAt?: string };
 
 const KEY = 'alltiditid:mitt-flyg';
 /** Händelsen som säger till Min resa att flyget sparats eller tagits bort. */
 export const MY_FLIGHT_EVENT = 'alltiditid:mitt-flyg';
-/** Så länge efter planerad avgång flyget får ligga kvar (förseningar). */
+/** Så länge efter avgången (den nya, när flyget är försenat) får flyget ligga kvar. */
 const KEEP_AFTER_MS = 3 * 3600_000;
 
 function localMs(local: string): number {
@@ -22,8 +23,10 @@ export function loadMyFlight(now = Date.now()): MyFlight | null {
     const f = JSON.parse(window.localStorage.getItem(KEY) || 'null');
     if (!f || !/^[A-Z]{3}$/.test(String(f.airport)) || !/^[A-Z0-9]{2,8}$/.test(String(f.flightId))) return null;
     const at = String(f.scheduledAt || '');
-    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(at) || localMs(at) + KEEP_AFTER_MS < now) return null;
-    return { airport: f.airport, flightId: f.flightId, scheduledAt: at };
+    const local = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+    const expected = local.test(String(f.expectedAt || '')) ? String(f.expectedAt) : '';
+    if (!local.test(at) || localMs(expected > at ? expected : at) + KEEP_AFTER_MS < now) return null;
+    return { airport: f.airport, flightId: f.flightId, scheduledAt: at, ...(expected > at ? { expectedAt: expected } : {}) };
   } catch {
     return null;
   }
@@ -41,6 +44,17 @@ export function storeMyFlight(f: MyFlight | null): void {
     window.dispatchEvent(new Event(MY_FLIGHT_EVENT));
   } catch {
     // Ingen händelse utanför webbläsaren.
+  }
+}
+
+/** Den nya avgångstiden på det sparade flyget. Ingen händelse: kortet som ser den visar den redan. */
+export function noteFlightTime(saved: MyFlight, expectedAt: string): void {
+  try {
+    const f = JSON.parse(window.localStorage.getItem(KEY) || 'null');
+    if (!f || f.flightId !== saved.flightId || f.scheduledAt !== saved.scheduledAt || f.expectedAt === expectedAt) return;
+    window.localStorage.setItem(KEY, JSON.stringify({ ...f, expectedAt }));
+  } catch {
+    // Gäller tills sidan laddas om.
   }
 }
 

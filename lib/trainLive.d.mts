@@ -20,6 +20,8 @@ export type TrainLive = {
   noBoarding: boolean;
   /** Tåget stannar vid avstigningen men du får inte kliva av. */
   noAlighting: boolean;
+  /** Hela turens sträcka i km, för ersättningsregeln (läggs till av den som hämtar resan). */
+  km?: number | null;
 };
 export function trainLive(stops: unknown[], fromName: string, toName: string): TrainLive | null;
 export const LIVE_AFTER_ARRIVAL_MS: number;

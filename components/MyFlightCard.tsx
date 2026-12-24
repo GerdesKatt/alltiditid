@@ -2,7 +2,12 @@
 
 import React, { useEffect, useState } from 'react';
 import type { Flight, SecurityQueue } from '../lib/types';
-import type { MyFlight } from '../lib/myFlight';
+import { noteFlightTime, type MyFlight } from '../lib/myFlight';
+import { flightClaim } from '../lib/claims.mjs';
+import { saveClaim } from '../lib/claimStore';
+import { flightCompensationLink } from '../lib/compensation';
+import ClaimBox, { useStoredClaim } from './ClaimBox';
+import { FlightCare, flightClaimId, useFlightRights } from './TripClaim';
 import { airportByIata } from '../lib/flights.mjs';
 import { gatePlan, gateStage, queueNowFor, typicalQueueFor } from '../lib/gateTime.mjs';
 import { parseStockholm, stockholmMinute } from '../lib/sweTime.mjs';
@@ -73,6 +78,39 @@ export default function MyFlightCard({ saved, now, onRemove }: { saved: MyFlight
   }, [saved.airport, saved.flightId, saved.scheduledAt, airport?.waitTimes]);
 
   const f = flight;
+  // Mycket sent eller inställt: vad man kan ha rätt till (EU 261/2004). Tavlan visar bara avgången.
+  const flightLate = f?.status === 'delayed' ? f.delayMinutes || 0 : 0;
+  const flightOff = f?.status === 'cancelled';
+  const rights = useFlightRights(saved.airport, f?.placeIata, flightOff || flightLate >= 120);
+  const claimLink = flightCompensationLink(f?.airlineIata || saved.flightId, flightOff);
+  const claim = f
+    ? flightClaim({
+        id: flightClaimId(saved.flightId, saved.scheduledAt),
+        date: saved.scheduledAt.slice(0, 10),
+        what: saved.flightId,
+        from: airport?.short || saved.airport,
+        to: f.place || '',
+        sched: saved.scheduledAt.slice(11, 16),
+        actual: f.newTime || '',
+        late: flightLate,
+        cancelled: flightOff,
+        estimated: !f.done,
+        rights,
+        company: claimLink.name,
+        url: claimLink.url,
+      })
+    : null;
+  const claimKey = claim ? JSON.stringify(claim) : '';
+  useEffect(() => {
+    if (claimKey) saveClaim(JSON.parse(claimKey));
+  }, [claimKey]);
+  // Tavlan släpper flyget strax efter start: då gäller det sparade kravet.
+  const stored = useStoredClaim(flightClaimId(saved.flightId, saved.scheduledAt));
+  const shownClaim = claim || (f ? null : stored);
+  const expectedAt = flightLate ? f?.expectedAt || '' : '';
+  useEffect(() => {
+    if (expectedAt) noteFlightTime(saved, expectedAt);
+  }, [saved, expectedAt]);
   const departsAt = f ? parseLocal(f.expectedAt) : null;
   const soon = departsAt !== null && departsAt - now < 3 * 3600_000;
   const queueNow = f && soon ? queueNowFor(queues, f.terminal) : null;
@@ -226,6 +264,7 @@ export default function MyFlightCard({ saved, now, onRemove }: { saved: MyFlight
           {plan && stage === 'ok' ? null : facts.length ? (
             <p style={{ margin: '4px 0 0', fontSize: 'var(--fs-2)' }}>{facts.join(' · ')}</p>
           ) : null}
+          {rights && !flightOff && !f.done && flightLate >= rights.care ? <FlightCare /> : null}
         </>
       ) : (
         <p style={{ margin: '10px 0 0', fontSize: 'var(--fs-2)', color: colors.textDim }}>
@@ -234,6 +273,8 @@ export default function MyFlightCard({ saved, now, onRemove }: { saved: MyFlight
             : t('Hämtar flyget…', 'Loading the flight…')}
         </p>
       )}
+
+      {shownClaim ? <ClaimBox claim={shownClaim} headline={!flightOff} /> : null}
 
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '6px', marginBottom: '-10px' }}>
         <button type="button" onClick={onRemove} style={textButton}>

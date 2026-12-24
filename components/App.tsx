@@ -18,6 +18,8 @@ import {
   storeConsent,
 } from '../lib/analytics';
 import { loadMyTrain, myTrainFor, storeMyTrain, type MyTrain } from '../lib/myTrain';
+import { ClaimList } from './ClaimBox';
+import { flightClaimId, plannedClaimId, trainClaimId } from './TripClaim';
 import { loadMyFlight, MY_FLIGHT_EVENT, storeMyFlight, type MyFlight } from '../lib/myFlight';
 import SheetBackdrop from './SheetBackdrop';
 import { colors, textInput } from './styles';
@@ -1060,6 +1062,16 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
       ))}
     </>
   );
+  // Sena och inställda resor som är kvar att söka för. Det som syns på resans eget kort visas inte två gånger.
+  const claimList = (
+    <ClaimList
+      skip={[
+        planned ? plannedClaimId(planned) : '',
+        myTrain ? trainClaimId(myTrain.number, myTrain.date) : '',
+        myFlight ? flightClaimId(myFlight.flightId, myFlight.scheduledAt) : '',
+      ].filter(Boolean)}
+    />
+  );
   const journeyCardsBrief = (
     <>
       {savedCards.map((c, i) =>
@@ -1181,6 +1193,7 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
       {tab === 'resa' && asking ? (
         <div className="resa-column">
           {myFlight || myTrain || myTrip || planned ? journeyCards : null}
+          {claimList}
           <AskStart
             onStartAt={setStartAt}
             onDepartures={goHome}
@@ -1226,6 +1239,7 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
               ) : null}
             </>
           ) : null}
+          {claimList}
             <h2 style={{ ...sectionLabel, marginTop: myFlight || myTrain || myTrip || planned ? '22px' : 0 }}>{t('Ny resa', 'New trip')}</h2>
             <div style={{ borderTop: `1px solid ${colors.text}`, paddingTop: '14px' }}>
               <label htmlFor="vart-ska-du" style={{ display: 'block', fontSize: 'var(--fs-3)', fontWeight: 700 }}>
