@@ -99,3 +99,13 @@ jobs:
             case "$left" in ''|0|fel|null) break ;; esac
             sleep 2
           done
+      # Sidorna per tåg (/tag/535) räknas om var tredje dag, fem åt gången (lib/trainPage.mjs).
+      - name: Räkna om de äldsta tågsidorna
+        run: |
+          for i in $(seq 1 12); do
+            svar=$(curl -s --max-time 30 "https://alltiditid.se/api/trafik?action=tagsidor" || true)
+            echo "$svar" | head -c 300; echo
+            left=$(printf '%s' "$svar" | jq -r 'if .error then "fel" else .left end' 2>/dev/null || echo fel)
+            case "$left" in ''|0|fel|null) break ;; esac
+            sleep 2
+          done

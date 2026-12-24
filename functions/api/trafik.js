@@ -26,7 +26,10 @@ import { funFact, pickTrivia, wikiArticleUrl, wikiQueryUrl } from '../../lib/tri
 import { badBody, evaluateHealth, evaluateHours, isFailure, sourceOf } from '../../lib/health.mjs';
 import { shortLineName, trackText } from '../../lib/lineNames.mjs';
 import { summarize } from '../../lib/punctuality.mjs';
-import { BACKFILL_DAYS, STATS_DAYS, hourRows, missingHours, statsFor, summarizeTrains } from '../../lib/trainStats.mjs';
+import { BACKFILL_DAYS, STATS_DAYS, hasOwnPage, hourRows, missingHours, statsFor, summarizeTrains } from '../../lib/trainStats.mjs';
+import { fillShell, indexPage, isIndexable, missingPage, routePage, routeSlug, statStops, trainPage, trainPath, trainRecord, trainSitemap } from '../../lib/trainPage.mjs';
+import { isLongRoute, routeKm } from '../../lib/compensationRule.mjs';
+import { compensationLink } from '../../lib/compensation.ts';
 import { rainSoon, smhiUrls } from '../../lib/rain.mjs';
 import { weeklyStats } from '../../lib/usage.mjs';
 import { MAX_DRIVE_KM, crowKm, parseOsrmRoute, parseRoute, roundPoint } from '../../lib/drive.mjs';
@@ -5432,7 +5435,238 @@ export async function handleTrainStatsCollect(env) {
     statements.push(db.prepare('DELETE FROM train_hours WHERE day < ?1').bind(old), db.prepare('DELETE FROM train_hours_done WHERE utc_hour < ?1').bind(old));
   }
   await db.batch(statements);
+  if (dir === 'D') await noteTrainNumbers(db, rows, hour);
   return jsonResponse({ hour, dir, announcements: list.length, stations: rows.length, left: missing.length - 1 }, 200, noStore);
+}
+
+/** En sida per tåg räknas om så här ofta, och så många gånger per dygn i flödet och på begäran. */
+const TRAIN_PAGE_DAYS = 3;
+const TRAIN_PAGES_PER_DAY = 1000;
+const TRAIN_PAGES_ON_DEMAND = 300;
+/** Äldre än så här räknas sidan om när någon öppnar den. */
+const TRAIN_PAGE_STALE_DAYS = 10;
+const TRAIN_PAGES_PER_CALL = 5;
+/** Tåg som inte gått på så här länge har fått ny tidtabell: sidan tas bort. */
+const TRAIN_GONE_DAYS = 14;
+/** Tåg utan egen sida (pendeltåg) räknas aldrig om. */
+const NEVER = '9999';
+
+let trainPagesTableReady = false;
+async function trainPagesTable(db) {
+  if (trainPagesTableReady) return;
+  await db.batch([
+    db.prepare("CREATE TABLE IF NOT EXISTS train_pages (number TEXT PRIMARY KEY, last_day TEXT NOT NULL, built TEXT NOT NULL DEFAULT '', ok INTEGER NOT NULL DEFAULT 0, route TEXT NOT NULL DEFAULT '', data TEXT) WITHOUT ROWID"),
+    db.prepare('CREATE INDEX IF NOT EXISTS train_pages_built ON train_pages (built)'),
+    db.prepare('CREATE INDEX IF NOT EXISTS train_pages_route ON train_pages (route) WHERE ok = 1'),
+  ]);
+  trainPagesTableReady = true;
+}
+
+/** Tågnumren som gick den hämtade timmen: listan över sidor att räkna. Får aldrig stoppa insamlingen. */
+async function noteTrainNumbers(db, rows, hour) {
+  try {
+    await trainPagesTable(db);
+    const seen = new Map();
+    for (const [, , day, trains] of rows) for (const part of trains.split(';')) {
+      const [ident, , value] = part.split(' ');
+      if (value !== 'x' && /^[1-9]\d{0,5}$/.test(ident) && !(seen.get(ident) >= day)) seen.set(ident, day);
+    }
+    // En skrivning per tåg och dygn: samma dag en gång till ändrar inget.
+    await db
+      .prepare(
+        "INSERT INTO train_pages (number, last_day) SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?1) WHERE true ON CONFLICT (number) DO UPDATE SET last_day = excluded.last_day WHERE train_pages.last_day < excluded.last_day"
+      )
+      .bind(JSON.stringify([...seen]))
+      .run();
+    if (hour.endsWith('T02')) {
+      const gone = new Date(Date.now() - TRAIN_GONE_DAYS * 86400_000).toISOString().slice(0, 10);
+      await db.prepare('DELETE FROM train_pages WHERE last_day < ?1').bind(gone).run();
+    }
+  } catch (err) {
+    console.warn('train_pages', String((err && err.message) || err).slice(0, 120));
+  }
+}
+
+let stopSlugs = null;
+/** Hållplatssidorna som finns i bygget, för länkarna från stationerna. */
+async function loadStopSlugs(env, origin) {
+  if (stopSlugs) return stopSlugs;
+  try {
+    // Sitemapen är den enda listan över hållplatssidorna som följer med bygget.
+    const res = await env.ASSETS.fetch(new Request(`${origin}/sitemap.xml`));
+    const list = res.ok ? [...(await res.text()).matchAll(/<loc>https:\/\/alltiditid\.se\/([a-z0-9-]+)<\/loc>/g)] : [];
+    if (list.length) stopSlugs = new Set(list.map((m) => m[1]));
+  } catch {
+    // Utan länkar den här gången.
+  }
+  return stopSlugs || new Set();
+}
+
+/**
+ * Räknar ett tågs sida och sparar den: resan från Trafikverket, mätningarna från D1.
+ * null när tåget inte finns. Kastar när Trafikverket inte svarar.
+ */
+async function buildTrainPage(number, lastDay, env, context, origin) {
+  const db = env.HISTORY;
+  const key = env.TRAFIKVERKET_API_KEY;
+  const stations = await fetchTrafikverketStations(key, context);
+  const nowLocal = swedishDateTime(new Date().toISOString());
+  const today = nowLocal.slice(0, 10);
+  let journey = null;
+  for (const date of new Set([lastDay || today, today])) {
+    const found = trainJourney(
+      await trafikverketQuery(key, `<AND><EQ name="AdvertisedTrainIdent" value="${number}" /><EQ name="ScheduledDepartureDateTime" value="${date}" /></AND>`, 500),
+      stationNamer(stations),
+      nowLocal
+    );
+    if (found.stops.length > 1) {
+      journey = { ...found, number };
+      break;
+    }
+  }
+  if (!journey) {
+    // Känt nummer utan resa just nu: försök igen om några dagar i stället för varje gång.
+    if (lastDay) await db.prepare('UPDATE train_pages SET built = ?2 WHERE number = ?1').bind(number, new Date().toISOString()).run();
+    return null;
+  }
+  const where = new Map((stations || []).filter((st) => Number.isFinite(st.lat)).map((st) => [st.signature, st]));
+  const km = routeKm(journey.stops.map((s) => where.get(s.signature) || {}));
+  const long = isLongRoute({ km, product: journey.product, operator: journey.operator });
+  const own = hasOwnPage(journey.product);
+  let rows = [];
+  if (own) {
+    const from = new Date(Date.now() - STATS_DAYS * 86400_000).toISOString().slice(0, 10);
+    // CROSS JOIN: slå upp varje station på primärnyckeln, aldrig hela tabellen.
+    rows =
+      (
+        await db
+          .prepare(
+            `SELECT json_extract(j.value, '$[0]') AS i, h.day AS day, substr(';' || h.trains, instr(';' || h.trains, ?3) + 1, 24) AS part
+             FROM json_each(?1) j CROSS JOIN train_hours h
+             ON h.station = json_extract(j.value, '$[1]') AND h.dir = json_extract(j.value, '$[2]') AND h.hour = json_extract(j.value, '$[3]') AND h.day >= ?2
+             WHERE instr(';' || h.trains, ?3) > 0`
+          )
+          .bind(JSON.stringify(statStops(journey.stops)), from, `;${number} `)
+          .all()
+      ).results || [];
+  }
+  const record = trainRecord(journey, rows, { km, long, slugs: own ? await loadStopSlugs(env, origin) : new Set() });
+  const ok = own && isIndexable(record);
+  await db
+    .prepare(
+      'INSERT INTO train_pages (number, last_day, built, ok, route, data) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (number) DO UPDATE SET built = excluded.built, ok = excluded.ok, route = excluded.route, data = excluded.data'
+    )
+    .bind(number, lastDay || today, own ? new Date().toISOString() : NEVER, ok ? 1 : 0, routeSlug(record.from, record.to), JSON.stringify(record))
+    .run();
+  return record;
+}
+
+/** GET action=tagsidor: räknar de sidor som är äldst. Flödet Övervakning anropar den tills left är 0. */
+export async function handleTrainPageBuild(env, context) {
+  const noStore = { 'Cache-Control': 'no-store' };
+  const db = env && env.HISTORY;
+  if (!db || !env.TRAFIKVERKET_API_KEY) return jsonResponse({ error: 'D1 eller Trafikverkets nyckel saknas.' }, 503, noStore);
+  await trainPagesTable(db);
+  const due = new Date(Date.now() - TRAIN_PAGE_DAYS * 86400_000).toISOString();
+  const list = (await db.prepare('SELECT number, last_day FROM train_pages WHERE built < ?1 ORDER BY built LIMIT ?2').bind(due, TRAIN_PAGES_PER_CALL).all()).results || [];
+  let built = 0;
+  for (const row of list) {
+    if (!(await allowCall(env, 'tagsidor', TRAIN_PAGES_PER_DAY))) return jsonResponse({ built, left: 0, capped: true }, 200, noStore);
+    try {
+      await buildTrainPage(row.number, row.last_day, env, context, new URL(context.request.url).origin);
+      built += 1;
+    } catch (err) {
+      return jsonResponse({ error: String((err && err.message) || err).slice(0, 100), built }, 502, noStore);
+    }
+  }
+  return jsonResponse({ built, left: list.length === TRAIN_PAGES_PER_CALL ? 1 : 0 }, 200, noStore);
+}
+
+/** Sträckorna med minst tre tåg som har ett omdöme: { slug, from, to, n }. */
+async function trainRoutes(db) {
+  const rows = (await db.prepare('SELECT route, COUNT(*) AS n, MIN(data) AS data FROM train_pages WHERE ok = 1 GROUP BY route HAVING n >= 3').all()).results || [];
+  return rows
+    .filter((r) => r.route)
+    .map((r) => {
+      const d = JSON.parse(r.data);
+      return { slug: r.route, from: d.from, to: d.to, n: r.n };
+    });
+}
+
+/** Tågen på en sträcka som har ett omdöme. */
+async function trainsOnRoute(db, route) {
+  if (!route) return [];
+  const rows = (await db.prepare('SELECT data FROM train_pages WHERE ok = 1 AND route = ?1 LIMIT 150').bind(route).all()).results || [];
+  return rows.map((r) => JSON.parse(r.data));
+}
+
+/** Innehållet för adressen: det sparade, annars räknat nu. */
+async function trainPageFor(path, env, context, origin) {
+  const db = env.HISTORY;
+  if (path.kind === 'index') return indexPage(await trainRoutes(db));
+  if (path.kind === 'route') {
+    const trains = await trainsOnRoute(db, path.key);
+    if (!trains.length) return missingPage('route');
+    return routePage(path.key, trains, (await trainsOnRoute(db, routeSlug(trains[0].to, trains[0].from))).length);
+  }
+  if (path.kind !== 'train') return missingPage('route');
+  const row = await db.prepare('SELECT last_day, built, data FROM train_pages WHERE number = ?1').bind(path.key).first();
+  let record = row && row.data ? JSON.parse(row.data) : null;
+  if (!record || row.built < new Date(Date.now() - TRAIN_PAGE_STALE_DAYS * 86400_000).toISOString()) {
+    // Flödet håller sidorna färska. Hit kommer bara nya tåg och nummer som någon skrivit in.
+    const stale = record;
+    try {
+      if (await allowCall(env, 'tagsidor-besok', TRAIN_PAGES_ON_DEMAND)) record = (await buildTrainPage(path.key, row ? row.last_day : '', env, context, origin)) || stale;
+      else if (!record) return missingPage('train', path.key, true);
+    } catch {
+      if (!record) return missingPage('train', path.key, true);
+    }
+  }
+  if (!record) return missingPage('train', path.key);
+  return trainPage(record, await trainsOnRoute(db, routeSlug(record.from, record.to)), compensationLink(record.operator, record.name));
+}
+
+/** /tag, /tag/535, /tag/stockholm-c-malmo-c och /tag/sitemap.xml (functions/tag/[[path]].js). */
+export async function handleTrainPages(context) {
+  const { request, env } = context;
+  if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('', { status: 405 });
+  const url = new URL(request.url);
+  const asked = url.pathname.replace(/\/$/, '') === '/tag' ? String(url.searchParams.get('nr') || '').replace(/\D/g, '').replace(/^0+/, '').slice(0, 6) : '';
+  if (asked) return new Response(null, { status: 302, headers: { Location: `/tag/${asked}` } });
+  const path = trainPath(url.pathname);
+  // Mallen pekar på byggets stilmall. Den är med i nyckeln, annars blir sparade sidor ostylade efter en deploy.
+  const shell = path.kind === 'sitemap' ? '' : await (await env.ASSETS.fetch(new Request(`${url.origin}/tag`))).text();
+  const build = [...shell.matchAll(/\/([\w~-]+)\.css"/g)].map((m) => m[1]).join('.');
+  const cacheKey = new Request(`https://cache.alltiditid.se/tagsida-v1/${build || 'x'}/${path.kind}/${path.key}`);
+  const hit = await cacheGet(cacheKey);
+  if (hit) return hit;
+  let response;
+  let page = null;
+  try {
+    if (!env.HISTORY || !env.TRAFIKVERKET_API_KEY) throw new Error('D1 eller Trafikverkets nyckel saknas');
+    await trainPagesTable(env.HISTORY);
+    if (path.kind === 'sitemap') {
+      const numbers = ((await env.HISTORY.prepare('SELECT number FROM train_pages WHERE ok = 1 LIMIT 20000').all()).results || []).map((r) => r.number);
+      response = new Response(trainSitemap(numbers, await trainRoutes(env.HISTORY)), { headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=21600' } });
+    } else page = await trainPageFor(path, env, context, url.origin);
+  } catch (err) {
+    console.warn('tagsida', String((err && err.message) || err).slice(0, 160));
+    if (path.kind === 'sitemap') return new Response('', { status: 503, headers: { 'Retry-After': '3600' } });
+    page = missingPage('train', path.key, true);
+  }
+  if (page) {
+    response = new Response(fillShell(shell, page), {
+      status: page.status,
+      headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': page.status === 503 ? 'no-store' : 'public, max-age=300, s-maxage=3600',
+        ...(page.status === 503 ? { 'Retry-After': '3600' } : {}),
+      },
+    });
+    if (page.status === 503) return response;
+  }
+  await cachePut(cacheKey, response.clone(), context);
+  return response;
 }
 
 /**
@@ -6483,6 +6717,7 @@ async function route(context) {
     if (action === 'trivia') return await handleTrivia(url, context);
     if (action === 'ankomststatistik') return await handleArrivalStats(url, env, context);
     if (action === 'tagstatistik') return await handleTrainStatsCollect(env);
+    if (action === 'tagsidor') return await handleTrainPageBuild(env, context);
     if (action === 'punctuality') return await handlePunctuality(url, env, context);
     if (action === 'rain') return await handleRain(url, context);
     if (action === 'drive') return await handleDrive(request, env, context);

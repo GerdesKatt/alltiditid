@@ -1,0 +1,209 @@
+/* Sidorna per tåg (/tag): text under streck, samma skala och färger som appen. */
+.tag-page {
+  max-width: 42rem;
+  margin: 0 auto;
+  line-height: 1.45;
+}
+.tag-page a {
+  color: var(--c-text);
+  text-underline-offset: 3px;
+}
+.tag-header {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 14px 0 12px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--c-border);
+  background: var(--c-header-bg);
+}
+.tag-header .wordmark {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: var(--fs-5);
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  line-height: 1;
+  text-decoration: none;
+}
+.tag-page h1 {
+  margin: 4px 0;
+  font-size: var(--fs-title-long);
+  font-stretch: var(--stretch-head);
+  font-weight: 800;
+  line-height: 1.05;
+  overflow-wrap: anywhere;
+}
+.tag-page h2 {
+  margin: 0 0 8px;
+  font-size: var(--fs-4);
+  font-weight: 800;
+  line-height: 1.25;
+}
+.tag-page p {
+  margin: 0 0 10px;
+}
+.tag-page section {
+  margin: 28px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--c-text);
+}
+.tag-page section.tag-card {
+  margin: 16px 0;
+  padding: 14px 18px 12px;
+  border-top: 0;
+}
+.tag-card h2 {
+  font-size: var(--fs-5);
+}
+.tag-page svg {
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.12em;
+}
+.tag-lead {
+  color: var(--c-text-dim);
+}
+.tag-crumbs,
+.tag-small,
+.tag-page small {
+  font-size: var(--fs-2);
+  color: var(--c-text-dim);
+}
+.tag-crumbs a,
+.tag-more a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.tag-more a {
+  font-weight: 700;
+}
+.tag-page .late {
+  color: var(--c-amber);
+  font-weight: 700;
+}
+.tag-page .time,
+.tag-page .arr {
+  font-variant-numeric: tabular-nums;
+}
+.tag-page .time {
+  font-weight: 800;
+}
+.tag-page .tag-button,
+.tag-form button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 0;
+  background: var(--c-text);
+  color: var(--c-bg);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+.tag-bars {
+  display: flex;
+  gap: 6px;
+  max-width: 340px;
+  margin: 4px 0 10px;
+  font-size: var(--fs-1);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.tag-bars > div {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-width: 0;
+  min-height: 84px;
+}
+.tag-bars i {
+  background: var(--c-text-dim);
+}
+.tag-bars i.late {
+  background: var(--c-amber);
+}
+.tag-bars i.none {
+  background: var(--c-border);
+}
+.tag-bars small {
+  font-size: var(--fs-1);
+  white-space: nowrap;
+}
+.tag-stops,
+.tag-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tag-stops li,
+.tag-list a {
+  display: grid;
+  grid-template-columns: 3.25rem minmax(0, 1fr) auto;
+  gap: 0 10px;
+  align-items: center;
+  min-height: 44px;
+  border-bottom: 1px solid var(--c-border);
+}
+.tag-stops a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+.tag-stops small {
+  text-align: right;
+}
+.tag-list a {
+  padding: 8px 0;
+  text-decoration: none;
+}
+.tag-list small {
+  display: block;
+}
+.tag-routes a {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.tag-page .arr {
+  color: var(--c-text-dim);
+}
+.tag-form label {
+  display: block;
+  margin: 16px 0 6px;
+  font-weight: 700;
+}
+.tag-form div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.tag-form input {
+  flex: 1 1 9rem;
+  min-width: 0;
+  min-height: 48px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  border: 1px solid var(--c-border-strong);
+  border-radius: 0;
+  background: var(--c-surface);
+  color: var(--c-text);
+  font: inherit;
+}
+.tag-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+  margin-top: 32px;
+  border-top: 1px solid var(--c-border);
+  font-size: var(--fs-2);
+}
+.tag-footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
