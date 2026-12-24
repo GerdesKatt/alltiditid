@@ -28,6 +28,7 @@ export default function robots(): MetadataRoute.Robots {
         disallow: ['/api/', '/statistik'],
       },
     ],
-    sitemap: 'https://alltiditid.se/sitemap.xml',
+    // Tågens sitemap görs av functions/tag/[[path]].js, eftersom tågnumren inte är kända vid bygget.
+    sitemap: ['https://alltiditid.se/sitemap.xml', 'https://alltiditid.se/tag/sitemap.xml'],
   };
 }

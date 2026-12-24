@@ -30,3 +30,4 @@ export function trainKind(s: TrainStats): TrainKind;
 export function trainHeadline(s: TrainStats, lang?: 'sv' | 'en', what?: 'dep' | 'arr'): string;
 export function trainDetails(s: TrainStats, lang?: 'sv' | 'en'): string;
 export function trainRowNote(s: TrainStats, lang?: 'sv' | 'en'): string;
+export function hasOwnPage(product: string | undefined): boolean;

@@ -231,6 +231,9 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
       setTab(flik);
       track('funktion', 0, `genvag_${flik}`);
     }
+    // Från sidan om ett tåg (/tag/535): tågets resa i realtid.
+    const tag = new URLSearchParams(window.location.search).get('tag') || '';
+    if (/^\d{1,6}$/.test(tag)) setTrainNumber(tag);
   }, []);
   // Hur stor del av besöken som öppnar Flyg (planen: flytta Flyg ur menyn om under 5 %).
   // Räknas en gång per sidvisning, oavsett om man kom dit via menyn eller sök.

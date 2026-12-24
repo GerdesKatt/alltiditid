@@ -20,6 +20,10 @@ function PopularStops() {
         <a href="/hallplatser" style={{ color: colors.text, fontWeight: 700 }}>
           <Tr sv="Alla hållplatser" en="All stops" />
         </a>
+        {/* Vägen in till tågsidorna för sökmotorerna (functions/tag). */}
+        <a href="/tag" style={{ color: colors.text, fontWeight: 700, marginLeft: '18px' }}>
+          <Tr sv="Hur sent brukar tåget vara?" en="How late is the train usually? (in Swedish)" />
+        </a>
       </p>
     </section>
   );

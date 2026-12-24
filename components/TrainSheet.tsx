@@ -7,6 +7,7 @@ import { buildArrivalMessage, pickupLink } from '../lib/arrivalMessage.mjs';
 import { colors, fonts } from './styles';
 import { arrivalAt, loadByte, storeByte, verdict } from '../lib/byte';
 import type { Connection, SavedByte } from '../lib/byte';
+import { hasOwnPage } from '../lib/trainStats.mjs';
 import { matchConnection } from '../lib/transferMatch.mjs';
 import { lineLabel, trackLabel, trainPosition, translator, useLang, type Lang } from '../lib/i18n';
 
@@ -797,6 +798,15 @@ export default function TrainSheet({
                   'Train information from Trafikverket. Arrival on top, departure below.'
                 )}
           </p>
+          {/* Sidan finns bara på svenska (lib/trainPage.mjs). */}
+          {!trip && lang === 'sv' && hasOwnPage(journey.product) ? (
+            <a
+              href={`/tag/${journey.number}`}
+              style={{ display: 'inline-flex', alignItems: 'center', minHeight: '44px', color: colors.text, fontSize: 'var(--fs-2)', fontWeight: 700 }}
+            >
+              Så sent brukar {journey.product} {journey.number} vara
+            </a>
+          ) : null}
         </>
       )}
     </section>
