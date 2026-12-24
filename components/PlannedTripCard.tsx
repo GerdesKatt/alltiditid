@@ -14,6 +14,8 @@ import { spotName } from '../lib/stopText';
 import { journeyLine } from '../lib/journeyLine.mjs';
 import CarInstead from './CarInstead';
 import TripClaim from './TripClaim';
+import { savePassTrip } from '../lib/passStore';
+import { tripFromPlan } from '../lib/yearPass.mjs';
 import ArrivalStats, { legTrainNumbers } from './ArrivalStats';
 import { LIVE_AFTER_ARRIVAL_MS, trainLive, type TrainLive } from '../lib/trainLive.mjs';
 import { routeKm } from '../lib/compensationRule.mjs';
@@ -202,6 +204,13 @@ export default function PlannedTripCard({ planned, now, onRemove, onUpdate }: Pr
   const car = useCarLeave(planned, live?.rtTime || '', now);
   const [luggage, setLuggage] = useState(loadLuggage);
   useEffect(() => storeLuggage(luggage), [luggage]);
+
+  // Framme eller inställd: resan räknas i årspasset.
+  const passed = tripFromPlan(planned, trip, now);
+  const passKey = passed ? JSON.stringify(passed) : '';
+  useEffect(() => {
+    if (passKey) savePassTrip(JSON.parse(passKey));
+  }, [passKey]);
 
   // Långt kvar (i morgon, eller fler än tre timmar): en kompakt rad, så att Nu-vyn visar nuet.
   const [expanded, setExpanded] = useState(false);

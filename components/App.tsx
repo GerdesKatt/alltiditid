@@ -19,6 +19,7 @@ import {
 } from '../lib/analytics';
 import { loadMyTrain, myTrainFor, storeMyTrain, type MyTrain } from '../lib/myTrain';
 import { ClaimList } from './ClaimBox';
+import YearPass from './YearPass';
 import { flightClaimId, plannedClaimId, trainClaimId } from './TripClaim';
 import { loadMyFlight, MY_FLIGHT_EVENT, storeMyFlight, type MyFlight } from '../lib/myFlight';
 import SheetBackdrop from './SheetBackdrop';
@@ -1210,6 +1211,7 @@ export default function App({ initialStop, page, intro, initialAirport }: AppPro
               setTimeout(() => document.getElementById('sok-resa')?.click(), 120);
             }}
           />
+          <YearPass />
         </div>
       ) : tab === 'resa' ? (
         <section aria-label={t('Min resa', 'My trip')} className="resa-column" style={{ marginBottom: '24px' }}>

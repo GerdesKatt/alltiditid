@@ -8,6 +8,7 @@ import { colors, fonts } from './styles';
 import { compensationLink } from '../lib/compensation';
 import { isLongRoute, routeKm } from '../lib/compensationRule.mjs';
 import { transitClaim } from '../lib/claims.mjs';
+import { savePassTrip } from '../lib/passStore';
 import { dropEstimatedClaim, saveClaim } from '../lib/claimStore';
 import ClaimBox from './ClaimBox';
 import { trainClaimId } from './TripClaim';
@@ -213,6 +214,17 @@ export default function MyTrainCard({
     setWeek(recordArrivalWeek(homeKey, today, homeLate));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [homeKey]);
+
+  // Årspasset: framme eller inställt. Resmålet bara när man valt var man kliver av, annars är det tågets.
+  // Pendeltågets station sparas inte: den kan peka ut var man bor. Ett kortat tåg räknas inte alls.
+  const homeOff = Boolean(home?.cancelled);
+  const passKey =
+    journey && (homeOff ? !tl?.endsAt : homeKey)
+      ? JSON.stringify({ id: claimId, date: claimDate, kind: 'train', what: train.number, from: '', to: /pendel/i.test(journey.product) ? '' : offStop?.name || '', late: homeOff ? null : homeLate, cancelled: homeOff })
+      : '';
+  useEffect(() => {
+    if (passKey) savePassTrip(JSON.parse(passKey));
+  }, [passKey]);
 
   // Bytet räknas på raden (idé 18): marginalen följer med till tavlan på bytesstationen.
   useEffect(() => {

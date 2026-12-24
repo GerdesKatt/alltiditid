@@ -14,6 +14,7 @@ import { parseStockholm, stockholmMinute } from '../lib/sweTime.mjs';
 import { BAG_PREF_EVENT, loadBagPref, storeBagPref } from '../lib/bagPref';
 import { securityExplanation } from '../lib/gatePlanText';
 import { clock, earlierNotice, steadyNext, type Steady } from '../lib/leaveBy.mjs';
+import { savePassTrip } from '../lib/passStore';
 import { flightStatus, useLang } from '../lib/i18n';
 import { parseLocal } from '../lib/lineFormat';
 import { colors, fonts } from './styles';
@@ -104,6 +105,14 @@ export default function MyFlightCard({ saved, now, onRemove }: { saved: MyFlight
   useEffect(() => {
     if (claimKey) saveClaim(JSON.parse(claimKey));
   }, [claimKey]);
+  // Har lyft eller är inställt: räknas i årspasset. Tavlan visar bara avgången, så förseningen är avgångens.
+  const passKey =
+    f && (f.done || flightOff)
+      ? JSON.stringify({ id: flightClaimId(saved.flightId, saved.scheduledAt), date: saved.scheduledAt.slice(0, 10), kind: 'flight', what: saved.flightId, from: airport?.short || saved.airport, to: f.place || '', late: flightOff ? null : flightLate, cancelled: flightOff })
+      : '';
+  useEffect(() => {
+    if (passKey) savePassTrip(JSON.parse(passKey));
+  }, [passKey]);
   // Tavlan släpper flyget strax efter start: då gäller det sparade kravet.
   const stored = useStoredClaim(flightClaimId(saved.flightId, saved.scheduledAt));
   const shownClaim = claim || (f ? null : stored);

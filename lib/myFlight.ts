@@ -1,4 +1,6 @@
+import { savePassedTrip } from './passStore';
 import { track } from './track';
+import { flightTripId } from './yearPass.mjs';
 /**
  * "Mitt flyg": ett sparat avgående flyg som visas under Min resa med terminal, gate,
  * boarding och när man senast bör vara vid säkerhetskontrollen. Försvinner av sig
@@ -25,7 +27,13 @@ export function loadMyFlight(now = Date.now()): MyFlight | null {
     const at = String(f.scheduledAt || '');
     const local = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
     const expected = local.test(String(f.expectedAt || '')) ? String(f.expectedAt) : '';
-    if (!local.test(at) || localMs(expected > at ? expected : at) + KEEP_AFTER_MS < now) return null;
+    if (!local.test(at)) return null;
+    if (localMs(expected > at ? expected : at) + KEEP_AFTER_MS < now) {
+      // Flyget har gått: räknas i årspasset. Utan ny tid vet vi inte om det gick i tid.
+      const late = expected > at ? Math.round((localMs(expected) - localMs(at)) / 60_000) : null;
+      savePassedTrip({ id: flightTripId(f.flightId, at), date: at.slice(0, 10), kind: 'flight', what: f.flightId, from: f.airport, to: '', late, cancelled: false });
+      return null;
+    }
     return { airport: f.airport, flightId: f.flightId, scheduledAt: at, ...(expected > at ? { expectedAt: expected } : {}) };
   } catch {
     return null;
