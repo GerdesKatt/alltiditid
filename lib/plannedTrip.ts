@@ -15,6 +15,8 @@ export type PlanLeg =
       kind: 'ride';
       mode: string;
       line: string;
+      /** Tågnumret hos ResRobot, för statistiken över ankomster. */
+      trainNumber?: string;
       direction: string;
       operator?: string;
       /** Bolaget i kortform, t.ex. SL eller SJ. */

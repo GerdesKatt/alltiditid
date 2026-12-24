@@ -82,9 +82,9 @@ jobs:
             gh issue close "$n" --comment "Allt är bra igen ($(TZ=Europe/Stockholm date '+%Y-%m-%d %H:%M'))."
           done
 
-  # Verkliga avgångstider för alla tåg (lib/trainStats.mjs). Ligger här för att det här flödet
-  # väcks säkert var 30:e minut. Sajten hämtar en timme per anrop från Trafikverket och svarar
-  # med hur många som är kvar; missade timmar tas igen nästa gång.
+  # Verkliga avgångs- och ankomsttider för alla tåg (lib/trainStats.mjs). Ligger här för att det här flödet
+  # väcks säkert var 30:e minut. Sajten hämtar en timmes avgångar eller ankomster per anrop från Trafikverket och svarar
+  # med hur många hämtningar som är kvar; missade timmar tas igen nästa gång.
   tagstatistik:
     runs-on: ubuntu-latest
     timeout-minutes: 5

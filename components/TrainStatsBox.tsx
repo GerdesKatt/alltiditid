@@ -6,8 +6,8 @@ import { colors } from './styles';
 const LABELS_SV = ['i tid', '3–5', '6–14', '15–29', '30+ min'];
 const LABELS_EN = ['on time', '3–5', '6–14', '15–29', '30+ min'];
 
-/** Hur sen just den här tågavgången brukar vara: omdömet, detaljerna och fördelningen i staplar. */
-export default function TrainStatsBox({ stats }: { stats: TrainStats }) {
+/** Hur sent just det här tåget brukar gå härifrån (dep) eller vara framme (arr): omdömet, detaljerna och fördelningen i staplar. */
+export default function TrainStatsBox({ stats, what = 'dep' }: { stats: TrainStats; what?: 'dep' | 'arr' }) {
   const { lang, t } = useLang();
   const labels = lang === 'en' ? LABELS_EN : LABELS_SV;
   const top = Math.max(1, ...stats.bars);
@@ -16,7 +16,7 @@ export default function TrainStatsBox({ stats }: { stats: TrainStats }) {
   const since = new Date(`${stats.since}T12:00:00Z`).toLocaleDateString(lang === 'en' ? 'en-GB' : 'sv-SE', { day: 'numeric', month: 'short', timeZone: 'Europe/Stockholm' });
   return (
     <div style={{ borderTop: `1px solid ${colors.border}`, paddingTop: '8px' }}>
-      <strong style={{ display: 'block', color: trainKind(stats) === 'risky' ? colors.amber : colors.text }}>{trainHeadline(stats, lang)}</strong>
+      <strong style={{ display: 'block', color: trainKind(stats) === 'risky' ? colors.amber : colors.text }}>{trainHeadline(stats, lang, what)}</strong>
       {details ? <span style={{ display: 'block', marginTop: '2px' }}>{details}</span> : null}
       {stats.n > 0 ? (
         // Staplarna säger samma sak som texten ovanför, så skärmläsaren hoppar över dem.
@@ -33,7 +33,10 @@ export default function TrainStatsBox({ stats }: { stats: TrainStats }) {
         </div>
       ) : null}
       <span style={{ display: 'block', marginTop: '4px', fontSize: 'var(--fs-1)' }}>
-        {t(`${total} avgångar sedan ${since} · verkliga tider från Trafikverket`, `${total} departures since ${since} · actual times from Trafikverket`)}
+        {t(
+          `${total} ${what === 'arr' ? 'ankomster' : 'avgångar'} sedan ${since} · verkliga tider från Trafikverket`,
+          `${total} ${what === 'arr' ? 'arrivals' : 'departures'} since ${since} · actual times from Trafikverket`
+        )}
       </span>
     </div>
   );

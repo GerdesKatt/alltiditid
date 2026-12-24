@@ -27,6 +27,6 @@ export function hourRows(announcements: unknown[], toLocal: (iso: string) => str
 export function summarizeTrains(rows: { hour: string; day: string; trains: string }[]): Record<string, TrainStats & { at: number }>;
 export function statsFor(stats: Record<string, TrainStats & { at: number }>, numbers: unknown[], scheduledLocal: string): TrainStats | null;
 export function trainKind(s: TrainStats): TrainKind;
-export function trainHeadline(s: TrainStats, lang?: 'sv' | 'en'): string;
+export function trainHeadline(s: TrainStats, lang?: 'sv' | 'en', what?: 'dep' | 'arr'): string;
 export function trainDetails(s: TrainStats, lang?: 'sv' | 'en'): string;
 export function trainRowNote(s: TrainStats, lang?: 'sv' | 'en'): string;

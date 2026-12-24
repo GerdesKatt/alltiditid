@@ -13,6 +13,7 @@ import type { Flight } from '../lib/types';
 import { spotName } from '../lib/stopText';
 import { journeyLine } from '../lib/journeyLine.mjs';
 import CarInstead from './CarInstead';
+import ArrivalStats, { legTrainNumbers } from './ArrivalStats';
 import { LIVE_AFTER_ARRIVAL_MS, trainLive, type TrainLive } from '../lib/trainLive.mjs';
 import { rideLiveFromTrip, ridesToFollow, withRidesLive } from '../lib/rideLive.mjs';
 import { landing, pickArrival } from '../lib/flightLive.mjs';
@@ -730,6 +731,8 @@ export default function PlannedTripCard({ planned, now, onRemove, onUpdate }: Pr
               <span style={{ fontWeight: step.kind === 'riding' ? 700 : 400 }}>{time(ride.to)}</span>
             )}
           </div>
+          {/* Före resan: hur sent tåget brukar vara framme. Ombord gäller den riktiga tiden. */}
+          {step.kind !== 'riding' && !ride.cancelled && !open ? <ArrivalStats numbers={legTrainNumbers(ride)} station={ride.to.name} time={ride.to.time} /> : null}
         </div>
       ) : null}
 

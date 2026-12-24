@@ -12,16 +12,18 @@ const statsOf = (values) => summarizeTrains(days(values))['08|535'];
 test('nästan alltid 6 min sen är jämn, inte högrisk', () => {
   const s = statsOf([6, 6, 5, 7, 6, 6, 5, 6, 7, 6, 6, 5]);
   assert.equal(trainKind(s), 'steady');
-  assert.equal(trainHeadline(s), 'Nästan alltid cirka 6 min sen');
-  assert.equal(trainRowNote(s, 'en'), 'Almost always about 6 min late');
+  assert.equal(trainHeadline(s), 'Går nästan alltid cirka 6 min sent');
+  assert.equal(trainHeadline(s, 'sv', 'arr'), 'Nästan alltid cirka 6 min sent framme');
+  assert.equal(trainRowNote(s, 'en'), 'Almost always leaves about 6 min late');
 });
 
 test('oftast i tid men ibland väldigt sen är högrisk', () => {
   const s = statsOf([0, 0, 1, 0, 45, 0, 0, 22, 0, 0, 1, 64]);
   assert.equal(s.mid, 0);
   assert.equal(trainKind(s), 'risky');
-  assert.equal(trainHeadline(s), 'Högrisk: minst 15 min sen 3 av 12 gånger');
-  assert.equal(trainDetails(s), 'Sen 3 av 12 gånger, oftast 22–64 min.');
+  assert.equal(trainHeadline(s), 'Högrisk: går minst 15 min sent 3 av 12 gånger');
+  assert.equal(trainHeadline(s, 'sv', 'arr'), 'Högrisk: minst 15 min sent framme 3 av 12 gånger');
+  assert.equal(trainDetails(s), 'Sent 3 av 12 gånger, oftast 22–64 min.');
   assert.deepEqual(s.bars, [9, 0, 0, 1, 2]);
 });
 
@@ -33,11 +35,11 @@ test('en enda jätteförsening gör den inte till högrisk', () => {
 });
 
 test('ofta inställd är högrisk, också när den aldrig har gått', () => {
-  assert.equal(trainHeadline(statsOf([0, 0, 'x', 0, 0, 'x', 0, 0, 0, 0])), 'Högrisk: inställd 2 av 10 gånger');
-  assert.equal(trainHeadline(statsOf([20, 0, 'x', 0, 0, 0, 0, 0, 0, 0])), 'Högrisk: minst 15 min sen eller inställd 2 av 10 gånger');
+  assert.equal(trainHeadline(statsOf([0, 0, 'x', 0, 0, 'x', 0, 0, 0, 0])), 'Högrisk: inställt 2 av 10 gånger');
+  assert.equal(trainHeadline(statsOf([20, 0, 'x', 0, 0, 0, 0, 0, 0, 0])), 'Högrisk: går minst 15 min sent eller är inställt 2 av 10 gånger');
   const never = statsOf(Array(10).fill('x'));
   assert.equal(trainKind(never), 'risky');
-  assert.equal(trainDetails(never), 'Inställd 10 gånger.');
+  assert.equal(trainDetails(never), 'Inställt 10 gånger.');
 });
 
 test('få mätningar ger inget omdöme, och under fem visas inget', () => {
@@ -45,7 +47,7 @@ test('få mätningar ger inget omdöme, och under fem visas inget', () => {
   const s = statsOf([6, 6, 6, 6, 0]);
   assert.equal(trainKind(s), 'few');
   assert.equal(trainRowNote(s), '');
-  assert.equal(trainHeadline(s), 'Hittills sen 4 av 5 gånger');
+  assert.equal(trainHeadline(s), 'Har gått sent 4 av 5 gånger');
 });
 
 test('annonseringar blir rader per station, timme och svensk dag', () => {
@@ -77,8 +79,8 @@ test('tåget måste gå ungefär samma minut', () => {
 test('saknade timmar: äldst först, och inte de senaste sex timmarna', () => {
   const now = Date.parse('2026-12-24T12:30:00Z');
   const all = missingHours([], now);
-  assert.equal(all.length, BACKFILL_DAYS * 24);
-  assert.equal(all.at(-1), '2026-12-24T05');
+  assert.equal(all.length, BACKFILL_DAYS * 48);
+  assert.equal(all.at(-1), '2026-12-24T05|A');
   assert.deepEqual(missingHours(all.slice(1), now), [all[0]]);
 });
 
@@ -104,6 +106,7 @@ test('hämtningen sparar en timme i taget, och tavlan visar statistiken för rä
   const planned = localAt(at, 30);
   const realFetch = globalThis.fetch;
   let fail = true;
+  const asked = [];
   globalThis.fetch = async (input, init) => {
     const url = String(input.url || input);
     const q = String(init?.body || '');
@@ -112,6 +115,7 @@ test('hämtningen sparar en timme i taget, och tavlan visar statistiken för rä
     }
     if (url.includes('trafikverket') && q.includes('limit="10000"')) {
       if (fail) return new Response('fel', { status: 500 });
+      asked.push(/ActivityType" value="(\w+)/.exec(q)[1]);
       const start = /GTE name="AdvertisedTimeAtLocation" value="([^"]+)"/.exec(q)[1];
       return json({ RESPONSE: { RESULT: [{ TrainAnnouncement: [{ AdvertisedTrainIdent: '535', LocationSignature: 'Lu', AdvertisedTimeAtLocation: start, TimeAtLocation: new Date(Date.parse(start) + 6 * 60_000).toISOString() }] }] } });
     }
@@ -136,20 +140,33 @@ test('hämtningen sparar en timme i taget, och tavlan visar statistiken för rä
     assert.equal(db.raw.prepare('SELECT COUNT(*) AS n FROM train_hours_done').get().n, 0, 'ett fel markerar inte timmen som hämtad');
     fail = false;
     const first = await collect();
-    assert.equal(first.body.left, BACKFILL_DAYS * 24 - 1);
+    assert.equal(first.body.left, BACKFILL_DAYS * 48 - 1);
     assert.equal(first.body.stations, 1);
     const second = await collect();
-    assert.notEqual(second.body.hour, first.body.hour);
+    assert.equal(second.body.hour, first.body.hour);
+    assert.deepEqual([first.body.dir, second.body.dir], ['D', 'A']);
+    assert.deepEqual(asked, ['Avgang', 'Ankomst'], 'avgångar och ankomster hämtas var för sig');
     assert.match(db.raw.prepare('SELECT trains FROM train_hours LIMIT 1').get().trains, /^535 00 6$/);
 
     db.raw.exec('DELETE FROM train_hours');
-    const ins = db.raw.prepare('INSERT INTO train_hours VALUES (?, ?, ?, ?)');
-    for (let i = 1; i <= 12; i++) ins.run('Lu', planned.slice(11, 13), localAt(at, -i * 1440).slice(0, 10), `535 ${planned.slice(14, 16)} 6`);
+    const ins = db.raw.prepare('INSERT INTO train_hours VALUES (?, ?, ?, ?, ?)');
+    for (let i = 1; i <= 12; i++) {
+      ins.run('Lu', 'D', planned.slice(11, 13), localAt(at, -i * 1440).slice(0, 10), `535 ${planned.slice(14, 16)} 6`);
+      ins.run('Lu', 'A', planned.slice(11, 13), localAt(at, -i * 1440).slice(0, 10), `535 ${planned.slice(14, 16)} ${i % 3 ? 0 : 40}`);
+    }
     const { body } = await board('action=departures&stopId=740000997&stopName=Statstad%20C&mode=all&direction=departures', env);
     const row = body.departures.find((d) => d.trainNumber === '535');
     assert.ok(row, JSON.stringify(body).slice(0, 400));
     assert.equal(row.trainStats.n, 12);
-    assert.equal(trainKind(row.trainStats), 'steady');
+    assert.equal(trainKind(row.trainStats), 'steady', 'tavlan räknar avgångarna, inte ankomsterna');
+
+    const arrival = async (qs) => (await onRequest({ request: new Request(`https://alltiditid.se/api/trafik?action=ankomststatistik&${qs}`), env, waitUntil() {} })).json();
+    const hhmm = planned.slice(11, 16);
+    const { stats } = await arrival(`number=535&station=Statstad%20Centralstation&time=${hhmm}`);
+    assert.equal(trainHeadline(stats, 'sv', 'arr'), 'Högrisk: minst 15 min sent framme 4 av 12 gånger');
+    assert.equal((await arrival(`number=999&station=Statstad%20C&time=${hhmm}`)).stats, null);
+    assert.equal((await arrival('number=535&station=Ingenstans&time=08:12')).stats, null);
+    assert.ok((await arrival('number=535&station=Statstad%20C&time=25:00')).error);
   } finally {
     globalThis.fetch = realFetch;
   }
