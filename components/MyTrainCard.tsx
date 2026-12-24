@@ -10,6 +10,7 @@ import { compensationShare, isLongRoute, routeKm } from '../lib/compensationRule
 import { buildArrivalMessage, pickupLink } from '../lib/arrivalMessage.mjs';
 import { track } from '../lib/track';
 import TellFriend from './TellFriend';
+import ArrivalStats from './ArrivalStats';
 import { lineLabel, trackLabel, trainPosition, useLang } from '../lib/i18n';
 import { trainLive } from '../lib/trainLive.mjs';
 
@@ -300,6 +301,7 @@ export default function MyTrainCard({
           )}
         </p>
       ) : null}
+      {target && arr && !arrived && !trainCancelled && !tl?.unknown ? <ArrivalStats numbers={train.number} station={target.name} time={arr.scheduled} box /> : null}
 
       {tl && !arrived && !trainCancelled && !shortTurn && (tl.unknown || tl.busFrom || tl.noAlighting || (tl.reason && lateBy > 0)) ? (
         <p role="alert" style={{ margin: '4px 0 0', fontSize: 'var(--fs-2)', fontWeight: 700, color: colors.amber }}>

@@ -901,6 +901,7 @@ export default function DepartureBoard({
                           realtime: item.hasRealtime !== false,
                           minutesLeft: parseLocal(item.expectedAt) === null ? null : Math.floor(((parseLocal(item.expectedAt) as number) - now) / 60000),
                           clock: clockFor(item),
+                          train: item.trainStats,
                         })
                   }
                 />

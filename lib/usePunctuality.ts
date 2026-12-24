@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { punctualityKey } from './punctuality.mjs';
+import { MIN_FOR_LABEL, trainRowNote, type TrainStats } from './trainStats.mjs';
 
 type Lines = Record<string, { late: number; n: number; weekday: boolean }>;
 const memo = new Map<string, Promise<Lines>>();
@@ -47,10 +48,12 @@ export function usePunctuality(stopId: string, now: number, enabled: boolean, la
    * långt fram (mer än 20 min) innan förseningen hunnit synas. Annars säger raden emot sig själv (N4).
    * Texten är en marginal att räkna med, inte en andra tid: "Brukar bli 3 min sen. Räkna med 11:16."
    */
-  return (line: string, destination: string, opts: { realtime: boolean; minutesLeft: number | null; clock: string }): string => {
+  return (line: string, destination: string, opts: { realtime: boolean; minutesLeft: number | null; clock: string; train?: TrainStats }): string => {
+    if (opts.realtime && (opts.minutesLeft === null || opts.minutesLeft <= LOOKAHEAD_MIN)) return '';
+    // Tåg med egen statistik (verkliga tider för just den avgången) går före linjens median.
+    if (opts.train && opts.train.n + opts.train.x >= MIN_FOR_LABEL) return trainRowNote(opts.train, lang);
     const hit = lines[punctualityKey(line, destination)];
     if (!hit) return '';
-    if (opts.realtime && (opts.minutesLeft === null || opts.minutesLeft <= LOOKAHEAD_MIN)) return '';
     const m = /^(\d{1,2}):(\d{2})$/.exec(opts.clock);
     const expect = m ? (() => {
       const total = (Number(m[1]) * 60 + Number(m[2]) + hit.late) % (24 * 60);

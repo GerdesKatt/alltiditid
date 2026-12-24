@@ -1,5 +1,6 @@
 'use client';
 import React, { useEffect, useState } from 'react';
+import ArrivalStats, { legTrainNumbers } from './ArrivalStats';
 import Icon from './Icon';
 import StrandedTips from './StrandedTips';
 import { badgeLook, colors, fonts, textInput } from './styles';
@@ -1048,6 +1049,7 @@ export function LegRow({ leg }: { leg: Leg }) {
         <span style={{ display: 'block' }}>
           {time(leg.to)} {spotName(leg.to.name, t('målet', 'your destination'))}
         </span>
+        {leg.cancelled ? null : <ArrivalStats numbers={legTrainNumbers(leg)} station={leg.to.name} time={leg.to.time} />}
       </span>
       {/* Hur länge man åker på just den här delen. */}
       {leg.minutes > 0 ? (

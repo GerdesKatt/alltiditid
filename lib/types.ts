@@ -1,3 +1,5 @@
+import type { TrainStats } from './trainStats.mjs';
+
 export type TransportMode = 'all' | 'subway' | 'commuter' | 'tram' | 'bus' | 'train' | 'ferry';
 export type RegionKey = 'all' | 'stockholm' | 'goteborg' | 'skane';
 export type BoardDirection = 'departures' | 'arrivals';
@@ -45,6 +47,8 @@ export type Departure = {
   /** Trängsel ombord just nu, för de län som skickar det (GTFS Realtime). */
   occupancy?: 'seats' | 'few' | 'full';
   viaStops?: string[];
+  /** Hur sen just den här tågavgången brukar vara (lib/trainStats.mjs). */
+  trainStats?: TrainStats;
   directionType?: BoardDirection;
   transportMode?: TransportMode | 'other';
 };

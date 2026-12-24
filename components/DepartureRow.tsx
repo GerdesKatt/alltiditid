@@ -3,6 +3,7 @@ import type { BoardDirection, Departure } from '../lib/types';
 import { compensationThreshold, isLongRoute } from '../lib/compensationRule.mjs';
 import { compensationLink } from '../lib/compensation';
 import Icon from './Icon';
+import TrainStatsBox from './TrainStatsBox';
 import { badgeLook, colors, fonts } from './styles';
 import { COUNTDOWN_MAX_MIN, lineBadge, operatorShort, parseLocal, isAlarmDelay, rowLineName, shownDeviation, splitProduct } from '../lib/lineFormat';
 import { lineLabel, trackLabel, useLang } from '../lib/i18n';
@@ -574,6 +575,7 @@ export default function DepartureRow({
             {openInfo}
             {onlySchedule ? t(' · Realtid kommer när avgången närmar sig.', ' · Real-time appears as departure approaches.') : ''}
           </span>
+          {item.trainStats ? <TrainStatsBox stats={item.trainStats} /> : null}
           {onToggleMyTrip ? (
             <button
               type="button"
