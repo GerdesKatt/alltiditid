@@ -57,6 +57,12 @@ function TabContentEn({ tab, onChangeAnalyticsChoice }: { tab: InfoTab; onChange
               can share or bookmark the board.
             </li>
             <li style={privacyItem}>
+              <strong>Late trips.</strong> If a trip you follow is cancelled or late enough for compensation, the train
+              or flight, the times and the last day to claim are saved in your browser (local storage), so you can
+              claim in time. Nothing is sent to us. The row goes away when you tap Done, remove, or when the last day
+              has passed.
+            </li>
+            <li style={privacyItem}>
               <strong>Stops near me.</strong> Your location is only used when you tap the button yourself and have
               allowed location access. It is rounded to about 100 metres on your phone before being sent to our server
               and on to Trafiklab (ResRobot) to find the nearest stops. The location is not stored and not linked to
@@ -194,6 +200,12 @@ function TabContent({ tab, onChangeAnalyticsChoice }: { tab: InfoTab; onChangeAn
               till något annat. Du tar bort dem genom att
               rensa webbplatsdata för alltiditid.se i webbläsaren. Hållplatsen står också i sidans
               adress, så att du kan dela eller bokmärka tavlan.
+            </li>
+            <li style={privacyItem}>
+              <strong>Sena resor.</strong> Blir en resa du följer inställd eller så sen att du kan ha rätt till
+              ersättning sparas tåget eller flyget, tiderna och sista ansökningsdagen i din webbläsare (local
+              storage), så att du hinner söka. Inget skickas till oss. Raden försvinner när du trycker Klart,
+              ta bort, eller när sista dagen har passerat.
             </li>
             <li style={privacyItem}>
               <strong>Hållplatser nära mig.</strong> Din position används bara när du själv trycker

@@ -13,8 +13,10 @@ import type { Flight } from '../lib/types';
 import { spotName } from '../lib/stopText';
 import { journeyLine } from '../lib/journeyLine.mjs';
 import CarInstead from './CarInstead';
+import TripClaim from './TripClaim';
 import ArrivalStats, { legTrainNumbers } from './ArrivalStats';
 import { LIVE_AFTER_ARRIVAL_MS, trainLive, type TrainLive } from '../lib/trainLive.mjs';
+import { routeKm } from '../lib/compensationRule.mjs';
 import { rideLiveFromTrip, ridesToFollow, withRidesLive } from '../lib/rideLive.mjs';
 import { landing, pickArrival } from '../lib/flightLive.mjs';
 
@@ -39,7 +41,7 @@ function storeLuggage(on: boolean) {
 
 type Props = { planned: PlannedTrip; now: number; onRemove: () => void; onUpdate?: (p: PlannedTrip) => void };
 
-type Live = { rtTime?: string; track?: string; cancelled?: boolean; arrRt?: string; departed?: boolean; arrived?: boolean; unknown?: boolean; reason?: string; where?: string; endsAt?: string; busFrom?: string; busAtStart?: string; noBoarding?: boolean; noAlighting?: boolean; prelim?: boolean; arrSched?: string; arrDate?: string; landCancelled?: boolean; diverted?: boolean; gateText?: string };
+type Live = { rtTime?: string; track?: string; cancelled?: boolean; arrRt?: string; departed?: boolean; arrived?: boolean; unknown?: boolean; reason?: string; where?: string; endsAt?: string; busFrom?: string; busAtStart?: string; noBoarding?: boolean; noAlighting?: boolean; prelim?: boolean; arrSched?: string; arrDate?: string; landCancelled?: boolean; diverted?: boolean; gateText?: string; km?: number | null; product?: string; owner?: string };
 
 /**
  * Följer den bokade biljetten: ny tid, spår eller gate, inställd. Tåg från Trafikverket varje
@@ -78,7 +80,8 @@ function useAnchorLive(anchor: Anchor | undefined, now: number): { live: Live | 
           const data = await res.json();
           const next = trainLive(Array.isArray(data.stops) ? data.stops : [], anchor.from, anchor.to);
           if (!next || !active) return;
-          setLive(next);
+          // Hela tågets sträcka och bolaget avgör vilken ersättning som gäller (TripClaim).
+          setLive({ ...next, km: routeKm(data.stops), product: data.product || '', owner: data.operator || '' });
           setLastOk(Date.now());
         } else if (anchor.airport) {
           const res = await fetch(`/api/trafik?action=flights&airport=${anchor.airport}&direction=departures`);
@@ -757,6 +760,8 @@ export default function PlannedTripCard({ planned, now, onRemove, onUpdate }: Pr
           ))}
         </ol>
       ) : null}
+
+      <TripClaim planned={planned} trip={trip} />
 
       <div style={{ ...row, alignItems: 'center', flexWrap: 'wrap', marginTop: '12px', marginBottom: '-10px' }}>
         {step.kind === 'before' && step.walk ? (
