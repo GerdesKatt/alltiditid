@@ -8,13 +8,14 @@ import { dropEstimatedClaim, loadAirportSpots, saveClaim } from '../lib/claimSto
 import { useLang } from '../lib/i18n';
 import type { PlanLeg, PlannedTrip, PlanTrip } from '../lib/plannedTrip';
 import { lateMinutes } from '../lib/ticket.mjs';
+import { flightTripId, trainTripId } from '../lib/yearPass.mjs';
 
 type Ride = Extract<PlanLeg, { kind: 'ride' }>;
 const short = (name: string) => name.replace(/\s+\(?T-bana\)?$/i, '').replace(/\bCentralstation\b/, 'C').trim();
 
 /** Kravets id: samma för ett tåg vare sig det sparats som Mitt tåg eller som biljett. */
-export const trainClaimId = (number: string, date: string) => `tag|${number}|${date}`;
-export const flightClaimId = (flightId: string, scheduledAt: string) => `flyg|${flightId}|${scheduledAt}`;
+export const trainClaimId = trainTripId;
+export const flightClaimId = flightTripId;
 
 /** Biljettens krav har ett eget id, så att listan i Min resa inte visar det en gång till. */
 export function plannedClaimId(p: PlannedTrip): string {

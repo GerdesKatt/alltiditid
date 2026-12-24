@@ -63,6 +63,12 @@ function TabContentEn({ tab, onChangeAnalyticsChoice }: { tab: InfoTab; onChange
               has passed.
             </li>
             <li style={privacyItem}>
+              <strong>Your year.</strong> When a trip you saved or followed is over, the date, line or train, train
+              stations or airports and any delay are saved in your browser (local storage) so you can see your year
+              under My trip. Local stops and addresses are not saved there. The image is made on your phone and only
+              leaves it if you share it. You remove the trips by clearing site data for alltiditid.se.
+            </li>
+            <li style={privacyItem}>
               <strong>Stops near me.</strong> Your location is only used when you tap the button yourself and have
               allowed location access. It is rounded to about 100 metres on your phone before being sent to our server
               and on to Trafiklab (ResRobot) to find the nearest stops. The location is not stored and not linked to
@@ -206,6 +212,13 @@ function TabContent({ tab, onChangeAnalyticsChoice }: { tab: InfoTab; onChangeAn
               ersättning sparas tåget eller flyget, tiderna och sista ansökningsdagen i din webbläsare (local
               storage), så att du hinner söka. Inget skickas till oss. Raden försvinner när du trycker Klart,
               ta bort, eller när sista dagen har passerat.
+            </li>
+            <li style={privacyItem}>
+              <strong>Ditt år.</strong> När en resa du sparat eller följt är över sparas datum, linje eller tåg,
+              tågstationer eller flygplatser och eventuell försening i din webbläsare (local storage), så att du kan
+              se ditt år under Min resa. Lokala hållplatser och adresser sparas inte där. Bilden görs i din telefon
+              och lämnar den bara om du delar den. Du tar bort resorna genom att rensa webbplatsdata för
+              alltiditid.se.
             </li>
             <li style={privacyItem}>
               <strong>Hållplatser nära mig.</strong> Din position används bara när du själv trycker

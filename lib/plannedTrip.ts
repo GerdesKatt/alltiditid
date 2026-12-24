@@ -3,7 +3,9 @@
  * Resan tas bort av sig själv när den är framme sedan en timme.
  */
 import type { Anchor } from './ticket.mjs';
+import { savePassedTrip } from './passStore';
 import { track } from './track';
+import { tripFromPlan } from './yearPass.mjs';
 
 /** En störning på en del av resan: rubriken, och när den finns hela texten och hållplatserna. */
 export type LegNote = { text: string; from: string; detail?: string; stops?: string[] };
@@ -95,6 +97,9 @@ export function loadPlannedTrip(now = Date.now()): PlannedTrip | null {
         ? 16 * 60 * 60_000
         : 60 * 60_000;
     if (Number.isFinite(done) && now > done + keep) {
+      // Appen var stängd när resan var framme: den räknas ändå i årspasset, utan försening.
+      const passed = tripFromPlan(p, p.trip, now, true);
+      if (passed) savePassedTrip(passed);
       window.localStorage.removeItem(KEY);
       return null;
     }
