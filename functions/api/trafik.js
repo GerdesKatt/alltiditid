@@ -26,6 +26,7 @@ import { funFact, pickTrivia, wikiArticleUrl, wikiQueryUrl } from '../../lib/tri
 import { badBody, evaluateHealth, evaluateHours, isFailure, sourceOf } from '../../lib/health.mjs';
 import { shortLineName, trackText } from '../../lib/lineNames.mjs';
 import { summarize } from '../../lib/punctuality.mjs';
+import { BACKFILL_DAYS, STATS_DAYS, hourRows, missingHours, statsFor, summarizeTrains } from '../../lib/trainStats.mjs';
 import { rainSoon, smhiUrls } from '../../lib/rain.mjs';
 import { weeklyStats } from '../../lib/usage.mjs';
 import { MAX_DRIVE_KM, crowKm, parseOsrmRoute, parseRoute, roundPoint } from '../../lib/drive.mjs';
@@ -4062,6 +4063,11 @@ async function handleBoard(url, keys, context) {
     }
   }
 
+  // Hur sen varje tågavgång brukar vara (lib/trainStats.mjs). Får aldrig stoppa eller försena tavlan.
+  if (direction === 'departures' && context?.env?.HISTORY && keys.trafikverket) {
+    await withBudget(addTrainStats(timed, context.env.HISTORY, keys.trafikverket, context), TRAIN_STATS_BUDGET_MS, null);
+  }
+
   // Förseningshistorik (lib/history.mjs): turer som går nu sparas i D1, efter svaret.
   const db = context && context.env ? context.env.HISTORY : null;
   if (db && direction === 'departures' && mode === 'all') {
@@ -4502,7 +4508,16 @@ async function handleHealth(env) {
     }
     const daily = withErrorCauses(evaluateHealth(rows, today, capped, DAILY_LIMITS), errorRows);
     const hourly = evaluateHours(hourRows, nowHour);
-    const extra = [...hourly, ...(readErrors.length ? [`D1 svarar inte: ${readErrors[0]}`] : [])];
+    // Tågstatistiken (lib/trainStats.mjs) hämtas varje timme. Står den still försvinner dagar för gott,
+    // eftersom Trafikverket bara sparar några dagar bakåt.
+    let statsRow = null;
+    try {
+      statsRow = await db.prepare('SELECT MAX(at) AS at FROM train_hours_done').first();
+    } catch {
+      // Tabellen skapas vid första hämtningen.
+    }
+    const statsStuck = statsRow && statsRow.at && Date.now() - Date.parse(statsRow.at) > 24 * 3600_000;
+    const extra = [...hourly, ...(statsStuck ? [`tågstatistik: ingen ny timme hämtad sedan ${statsRow.at.slice(0, 16)}.`] : []), ...(readErrors.length ? [`D1 svarar inte: ${readErrors[0]}`] : [])];
     const health = extra.length ? { ...daily, ok: false, problems: [...daily.problems, ...extra] } : daily;
     return jsonResponse({ ...health, checkedAt: new Date().toISOString() }, health.ok ? 200 : 503, {
       'Cache-Control': 'no-store',
@@ -5272,6 +5287,121 @@ export async function handlePunctuality(url, env, context) {
     context
   );
   return new Response(body, { headers: { ...JSON_HEADERS, 'Cache-Control': `public, max-age=${PUNCTUALITY_CACHE_S}` } });
+}
+
+/** Så länge får tavlan vänta på statistiken, och så länge sparas en stations svar. */
+const TRAIN_STATS_BUDGET_MS = 1500;
+const TRAIN_STATS_CACHE_S = 3 * 3600;
+/** Tak för hämtningarna per dygn. 24 behövs; resten är för att ta igen de första dagarna. */
+const TRAIN_STATS_CALLS_PER_DAY = 400;
+
+/** Lägger statistiken på tågraderna: en fråga till D1 per station, sparad i tre timmar. */
+async function addTrainStats(departures, db, key, context) {
+  try {
+    const byStation = new Map();
+    for (const d of departures) {
+      if ((d.transportMode !== 'train' && d.transportMode !== 'commuter') || !d._tvStation || !d._scheduledLocal) continue;
+      if (!byStation.has(d._tvStation)) byStation.set(d._tvStation, []);
+      byStation.get(d._tvStation).push(d);
+    }
+    if (!byStation.size) return;
+    const stations = await fetchTrafikverketStations(key, context);
+    await Promise.all(
+      Array.from(byStation, async ([name, rows]) => {
+        const sig = findLocationSignature(stations, name);
+        if (!sig) return;
+        const hours = Array.from(new Set(rows.map((d) => d._scheduledLocal.slice(11, 13)))).sort().slice(0, 24);
+        const cacheKey = new Request(`https://cache.alltiditid.se/tagstatistik-v1/${encodeURIComponent(sig)}/${hours.join('-')}`);
+        const hit = await cacheGet(cacheKey);
+        let stats = hit ? await hit.json() : null;
+        if (!stats) {
+          const from = new Date(Date.now() - STATS_DAYS * 86400_000).toISOString().slice(0, 10);
+          const res = await db
+            .prepare(`SELECT hour, day, trains FROM train_hours WHERE station = ?1 AND day >= ?2 AND hour IN (${hours.map((_, i) => `?${i + 3}`).join(',')})`)
+            .bind(sig, from, ...hours)
+            .all();
+          stats = summarizeTrains(res.results || []);
+          await cachePut(cacheKey, new Response(JSON.stringify(stats), { headers: { ...JSON_HEADERS, 'Cache-Control': `max-age=${TRAIN_STATS_CACHE_S}` } }), context);
+        }
+        for (const d of rows) {
+          // Pendeltågens linjenummer (40, 43) är inga tågnummer.
+          const numbers = [d.trainNumber, ...(d._trainCandidates || [])].filter((n) => d.transportMode === 'train' || /^\d{3,6}$/.test(String(n || '').trim()));
+          const s = statsFor(stats, numbers, d._scheduledLocal);
+          if (s) d.trainStats = s;
+        }
+      })
+    );
+  } catch {
+    // Tavlan utan statistik (tabellen finns inte än, eller D1 svarar inte).
+  }
+}
+
+let trainStatsTablesReady = false;
+/**
+ * GET action=tagstatistik: hämtar nästa timme som saknas (verkliga avgångstider för alla tåg i landet)
+ * från Trafikverket och sparar den i D1. Flödet Övervakning anropar den tills left är 0. Varje anrop
+ * gör högst en hämtning, och samma timme hämtas bara en gång, så adressen kan vara öppen.
+ */
+export async function handleTrainStatsCollect(env) {
+  const noStore = { 'Cache-Control': 'no-store' };
+  const db = env && env.HISTORY;
+  const key = env && env.TRAFIKVERKET_API_KEY;
+  if (!db || !key) return jsonResponse({ error: 'D1 eller Trafikverkets nyckel saknas.' }, 503, noStore);
+  if (!trainStatsTablesReady) {
+    await db.batch([
+      db.prepare(
+        'CREATE TABLE IF NOT EXISTS train_hours (station TEXT NOT NULL, hour TEXT NOT NULL, day TEXT NOT NULL, trains TEXT NOT NULL, PRIMARY KEY (station, hour, day)) WITHOUT ROWID'
+      ),
+      db.prepare('CREATE TABLE IF NOT EXISTS train_hours_done (utc_hour TEXT PRIMARY KEY, n INTEGER NOT NULL, at TEXT NOT NULL) WITHOUT ROWID'),
+    ]);
+    trainStatsTablesReady = true;
+  }
+  const from = new Date(Date.now() - (BACKFILL_DAYS + 1) * 86400_000).toISOString().slice(0, 13);
+  const done = (await db.prepare('SELECT utc_hour FROM train_hours_done WHERE utc_hour >= ?1').bind(from).all()).results || [];
+  const missing = missingHours(done.map((r) => r.utc_hour));
+  if (!missing.length) return jsonResponse({ left: 0 }, 200, noStore);
+  if (!(await allowCall(env, 'tagstatistik', TRAIN_STATS_CALLS_PER_DAY))) return jsonResponse({ left: 0, capped: true }, 200, noStore);
+
+  const hour = missing[0];
+  const start = Date.parse(`${hour}:00:00Z`);
+  const body = `<REQUEST>
+  <LOGIN authenticationkey="${key}" />
+  <QUERY objecttype="TrainAnnouncement" schemaversion="1.9" limit="10000">
+    <FILTER><AND>
+      <EQ name="ActivityType" value="Avgang" />
+      <EQ name="Advertised" value="true" />
+      <GTE name="AdvertisedTimeAtLocation" value="${new Date(start).toISOString()}" />
+      <LT name="AdvertisedTimeAtLocation" value="${new Date(start + 3600_000).toISOString()}" />
+    </AND></FILTER>
+    ${['AdvertisedTrainIdent', 'LocationSignature', 'AdvertisedTimeAtLocation', 'TimeAtLocation', 'Canceled', 'Deleted'].map((f) => `<INCLUDE>${f}</INCLUDE>`).join('')}
+  </QUERY>
+</REQUEST>`;
+  let list;
+  try {
+    const res = await upstreamFetch(TRAFIKVERKET_URL, { method: 'POST', headers: { 'Content-Type': 'text/xml; charset=utf-8' }, body });
+    const result = res.ok ? (await res.json())?.RESPONSE?.RESULT?.[0] : null;
+    if (!result || result.ERROR) throw new Error(`svar ${res.status}`);
+    list = result.TrainAnnouncement || [];
+  } catch (err) {
+    return jsonResponse({ error: `Trafikverket: ${String((err && err.message) || err).slice(0, 80)}`, hour, left: missing.length }, 502, noStore);
+  }
+  const rows = hourRows(list, (iso) => swedishDateTime(iso).slice(0, 16));
+  const statements = [
+    // En sats för alla rader: D1 tillåter 100 parametrar per sats, men en JSON-lista är en enda.
+    db
+      .prepare(
+        "INSERT OR REPLACE INTO train_hours (station, hour, day, trains) SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]'), json_extract(value, '$[3]') FROM json_each(?1)"
+      )
+      .bind(JSON.stringify(rows)),
+    db.prepare('INSERT OR REPLACE INTO train_hours_done (utc_hour, n, at) VALUES (?1, ?2, ?3)').bind(hour, list.length, new Date().toISOString()),
+  ];
+  // En gång per dygn: ta bort det som är för gammalt för att räknas.
+  if (hour.endsWith('T02')) {
+    const old = new Date(Date.now() - (STATS_DAYS + 1) * 86400_000).toISOString().slice(0, 10);
+    statements.push(db.prepare('DELETE FROM train_hours WHERE day < ?1').bind(old), db.prepare('DELETE FROM train_hours_done WHERE utc_hour < ?1').bind(old));
+  }
+  await db.batch(statements);
+  return jsonResponse({ hour, announcements: list.length, stations: rows.length, left: missing.length - 1 }, 200, noStore);
 }
 
 /**
@@ -6320,6 +6450,7 @@ async function route(context) {
     if (action === 'places') return await handlePlaces(url, env, context);
     if (action === 'mobility') return await handleMobility(url, context);
     if (action === 'trivia') return await handleTrivia(url, context);
+    if (action === 'tagstatistik') return await handleTrainStatsCollect(env);
     if (action === 'punctuality') return await handlePunctuality(url, env, context);
     if (action === 'rain') return await handleRain(url, context);
     if (action === 'drive') return await handleDrive(request, env, context);

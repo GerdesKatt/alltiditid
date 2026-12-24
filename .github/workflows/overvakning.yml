@@ -81,3 +81,21 @@ jobs:
           for n in $(gh issue list --label larm --state open --json number --jq '.[].number'); do
             gh issue close "$n" --comment "Allt är bra igen ($(TZ=Europe/Stockholm date '+%Y-%m-%d %H:%M'))."
           done
+
+  # Verkliga avgångstider för alla tåg (lib/trainStats.mjs). Ligger här för att det här flödet
+  # väcks säkert var 30:e minut. Sajten hämtar en timme per anrop från Trafikverket och svarar
+  # med hur många som är kvar; missade timmar tas igen nästa gång.
+  tagstatistik:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Hämta de timmar som saknas
+        run: |
+          for i in $(seq 1 40); do
+            svar=$(curl -s --max-time 30 "https://alltiditid.se/api/trafik?action=tagstatistik" || true)
+            echo "$svar" | head -c 300; echo
+            left=$(printf '%s' "$svar" | jq -r 'if .error then "fel" else .left end' 2>/dev/null || echo fel)
+            case "$left" in ''|0|fel|null) break ;; esac
+            sleep 2
+          done
