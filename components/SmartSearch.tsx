@@ -90,16 +90,20 @@ export default function SmartSearch({ onOpenStop, onGoal, onOpenTrain, onOpenAir
     text.length >= 3 ? airportForQuery(text) : null;
   const rows: Row[] = [];
   if (train) rows.push({ kind: 'train', number: train });
-  if (airport) rows.push({ kind: 'airport', iata: airport.iata, name: airport.name });
+  // Mora och Torsby är oftast stationen, inte flygplatsen: de små flygplatserna kommer efter hållplatserna.
+  const airportRow: Row | null = airport ? { kind: 'airport', iata: airport.iata, name: airport.name } : null;
+  const airportLast = airport?.source === 'hub' && !/(flyg|airport)/i.test(text);
+  if (airportRow && !airportLast) rows.push(airportRow);
   for (const s of stops) rows.push({ kind: 'stop', stop: s });
   for (const s of guesses) rows.push({ kind: 'stop', stop: s, guess: true });
+  if (airportRow && airportLast) rows.push(airportRow);
   if (text.length >= 2 && !train) rows.push({ kind: 'trip', text });
 
   // Vad Enter gör: tåg > flygplats > hållplats som börjar så > resan.
   const lower = text.toLowerCase();
   const best =
     rows.find((r) => r.kind === 'train') ||
-    rows.find((r) => r.kind === 'airport') ||
+    rows.find((r) => r.kind === 'airport' && !airportLast) ||
     rows.find((r) => r.kind === 'stop' && r.stop.name.toLowerCase().startsWith(lower)) ||
     rows.find((r) => r.kind === 'stop' && r.guess) ||
     rows.find((r) => r.kind === 'trip');

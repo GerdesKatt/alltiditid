@@ -42,7 +42,7 @@ function locate(): Promise<{ lat: number; lon: number } | null> {
 }
 
 /** Flygplatserna där resan dit går att planera (ResRobot täcker bara Sverige). */
-const SWEDISH_AIRPORTS = AIRPORTS.filter((a) => a.source !== 'avinor');
+const SWEDISH_AIRPORTS = AIRPORTS.filter((a) => !a.source);
 
 /**
  * "Jag har en biljett": tågnummer eller flightnummer och dag. Appen hämtar avgången
