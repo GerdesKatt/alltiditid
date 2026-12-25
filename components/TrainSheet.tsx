@@ -125,7 +125,7 @@ export default function TrainSheet({
   onSetOff?: (name: string | null) => void;
 }) {
   const { lang, t } = useLang();
-  // Stationen vars val (Byte här, Visa tavlan) är utfällda.
+  // Raden vars val (Byte här, Visa tavlan) är utfällda. Ett tåg i slinga har samma station två gånger.
   const [openStop, setOpenStop] = useState<string | null>(null);
   // Så många anslutningar visas innan "Visa fler".
   const [connLimit, setConnLimit] = useState(6);
@@ -633,7 +633,7 @@ export default function TrainSheet({
 
           <ol style={{ listStyle: 'none', margin: 0, padding: 0 }}>
             {journey.stops.map((st, i) => (
-              <React.Fragment key={st.signature}>
+              <React.Fragment key={`${st.signature}-${i}`}>
               <li
                 style={{
                   display: 'grid',
@@ -661,8 +661,8 @@ export default function TrainSheet({
                 <span style={{ minWidth: 0 }}>
                   <button
                     type="button"
-                    aria-expanded={openStop === st.name}
-                    onClick={() => setOpenStop(openStop === st.name ? null : st.name)}
+                    aria-expanded={openStop === `${st.name}-${i}`}
+                    onClick={() => setOpenStop(openStop === `${st.name}-${i}` ? null : `${st.name}-${i}`)}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -681,7 +681,7 @@ export default function TrainSheet({
                   >
                     {st.name}
                     <span aria-hidden="true" style={{ color: colors.textDim, fontWeight: 400 }}>
-                      {openStop === st.name ? '▴' : '▾'}
+                      {openStop === `${st.name}-${i}` ? '▴' : '▾'}
                     </span>
                   </button>
                   <span style={{ display: 'block', fontSize: 'var(--fs-2)', color: st.cancelled ? colors.cancelledText : colors.textDim }}>
@@ -699,7 +699,7 @@ export default function TrainSheet({
                   {timeCell(st.arrival, t('Ankomst', 'Arrival'))}
                   {timeCell(st.departure, t('Avgång', 'Departure'))}
                 </span>
-                {openStop === st.name ? (
+                {openStop === `${st.name}-${i}` ? (
                   <span style={{ gridColumn: '2 / -1', display: 'flex', flexWrap: 'wrap', gap: '8px', paddingBottom: '4px' }}>
                     {!st.passed && st.arrival && !st.cancelled ? (
                       <button
@@ -740,7 +740,7 @@ export default function TrainSheet({
                     ) : null}
                   </span>
                 ) : null}
-                {byteStation === st.name ? (
+                {byteStation === st.name && journey.stops.findIndex((x) => x.name === st.name) === i ? (
                   <div style={{ gridColumn: '1 / -1' }}>
                     {connections ? connectionList : <p style={{ margin: '4px 0 8px', fontSize: 'var(--fs-2)', color: colors.textDim }}>
                         {t('Hämtar anslutningar…', 'Loading connections…')}

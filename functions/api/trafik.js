@@ -5,7 +5,7 @@ import { LATER_DAY_CACHE_SECONDS, airportByIata, datesToFetch, flightBoard, flig
 import { AVINOR_AIRLINE_NAMES, AVINOR_AIRPORT_NAMES, AVINOR_FLIGHTS, avinorBoard, parseNames } from '../../lib/avinor.mjs';
 import { countDepartures, departuresByHour, typicalDay } from '../../lib/queueForecast.mjs';
 import { departureRows, latestQueues, logDepartures, logQueues, queueRows } from '../../lib/queueLog.mjs';
-import { dropRenumbered, mergeSameTrains, missingTrains, trainJourney } from '../../lib/trains.mjs';
+import { dropRenumbered, mergeSameTrains, missingTrains, pickRun, trainJourney } from '../../lib/trains.mjs';
 import { applyGps, tripJourney, uniqueAlerts } from '../../lib/trips.mjs';
 import { locateOnRoute, sameStopArea, skippedStops, vehiclePositions } from '../../lib/gtfsrt.mjs';
 import { FERRY_PREFIX, ferryBoard, ferryHarbors, searchFerryHarbors } from '../../lib/ferries.mjs';
@@ -27,7 +27,7 @@ import { badBody, evaluateHealth, evaluateHours, isFailure, sourceOf } from '../
 import { shortLineName, trackText } from '../../lib/lineNames.mjs';
 import { summarize } from '../../lib/punctuality.mjs';
 import { BACKFILL_DAYS, STATS_DAYS, hasOwnPage, hourRows, missingHours, statsFor, summarizeTrains } from '../../lib/trainStats.mjs';
-import { fillShell, indexPage, isIndexable, missingPage, pickRun, routePage, routeSlug, splitLoops, statStops, trainPage, trainPath, trainRecord, trainSitemap } from '../../lib/trainPage.mjs';
+import { fillShell, indexPage, isIndexable, missingPage, routePage, routeSlug, statStops, trainPage, trainPath, trainRecord, trainSitemap } from '../../lib/trainPage.mjs';
 import { isLongRoute, routeKm } from '../../lib/compensationRule.mjs';
 import { compensationLink } from '../../lib/compensation.ts';
 import { rainSoon, smhiUrls } from '../../lib/rain.mjs';
@@ -630,6 +630,7 @@ const TV_INCLUDE = [
   'Deleted',
   'ActivityType',
   'LocationSignature',
+  'ScheduledDepartureDateTime',
   ...NOTE_FIELDS,
 ]
   .map((f) => `<INCLUDE>${f}</INCLUDE>`)
@@ -692,6 +693,13 @@ async function trafikverketMissing(key, stopName, direction, known, context) {
   }
 }
 
+/** Tågets annonseringar för körningen som börjar `date`. Dygnet efter hämtas också, för tåg över midnatt (pickRun). */
+async function trainRun(key, number, date) {
+  const next = new Date(Date.parse(`${date}T12:00:00Z`) + 86400_000).toISOString().slice(0, 10);
+  const day = (d) => `<EQ name="ScheduledDepartureDateTime" value="${d}" />`;
+  return pickRun(await trafikverketQuery(key, `<AND><EQ name="AdvertisedTrainIdent" value="${number}" /><OR>${day(date)}${day(next)}</OR></AND>`, 800), date);
+}
+
 /** action=train&number=532: tågets hela resa i dag (eller i går, om det går över midnatt). */
 async function handleTrain(url, keys, context) {
   const number = String(url.searchParams.get('number') || '').trim();
@@ -720,13 +728,9 @@ async function handleTrain(url, keys, context) {
   // den som sitter på gårdagens nattåg (framme 07–10) ser sitt tåg (buggpanelen 21 dec 2026).
   let notYet = null;
   for (const date of dates) {
-    const filter = `<AND>
-        <EQ name="AdvertisedTrainIdent" value="${number}" />
-        <EQ name="ScheduledDepartureDateTime" value="${date}" />
-      </AND>`;
     let anns = [];
     try {
-      anns = await trafikverketQuery(keys.trafikverket, filter, 500);
+      anns = await trainRun(keys.trafikverket, number, date);
     } catch {
       return jsonResponse({ error: 'Kunde inte hämta tåget från Trafikverket just nu.' }, 502);
     }
@@ -5513,17 +5517,12 @@ async function buildTrainPage(number, lastDay, env, context, origin) {
   const nowLocal = swedishDateTime(new Date().toISOString());
   const today = nowLocal.slice(0, 10);
   let journey = null;
-  for (const date of new Set([lastDay || today, today])) {
-    // Också dygnet efter: ett tåg över midnatt kan ha sin sista bit där (pickRun).
-    const next = new Date(Date.parse(`${date}T12:00:00Z`) + 86400_000).toISOString().slice(0, 10);
-    const anns = await trafikverketQuery(
-      key,
-      `<AND><EQ name="AdvertisedTrainIdent" value="${number}" /><OR><EQ name="ScheduledDepartureDateTime" value="${date}" /><EQ name="ScheduledDepartureDateTime" value="${next}" /></OR></AND>`,
-      800
-    );
-    const found = trainJourney(pickRun(anns), stationNamer(stations), nowLocal);
+  // Ett nattåg som sågs på morgonen började dagen före.
+  const dayBefore = lastDay ? new Date(Date.parse(`${lastDay}T12:00:00Z`) - 86400_000).toISOString().slice(0, 10) : today;
+  for (const date of new Set([lastDay || today, dayBefore, today])) {
+    const found = trainJourney(await trainRun(key, number, date), stationNamer(stations), nowLocal);
     if (found.stops.length > 1) {
-      journey = { ...found, number, stops: splitLoops(found.stops) };
+      journey = { ...found, number };
       break;
     }
   }
