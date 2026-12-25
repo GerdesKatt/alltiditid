@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { handleTrainPages, onRequest } from '../functions/api/trafik.js';
-import { MAX_STAT_STOPS, fillShell, indexPage, missingPage, routePage, routeSlug, statStops, stationSlug, trainPage, trainPath, trainRecord, trainSitemap } from '../lib/trainPage.mjs';
+import { MAX_STAT_STOPS, fillShell, indexPage, missingPage, pickRun, routePage, routeSlug, splitLoops, statStops, stationSlug, trainPage, trainPath, trainRecord, trainSitemap } from '../lib/trainPage.mjs';
+import { trainJourney } from '../lib/trains.mjs';
 import { localAt, minuteNow } from './helpers.mjs';
 
 const part = (scheduled) => ({ scheduled, delay: 0 });
@@ -77,6 +78,32 @@ test('sträckan: andelen i tid räknar inställt som inte i tid, och tryggaste t
   assert.equal(page.index, true);
   assert.equal(routePage('stockholm-c-malmo-c', trains.slice(0, 2)).index, false);
   assert.doesNotMatch(trainPage(record(), trains).body.split('Fler tåg')[1], /\/tag\/535"/);
+});
+
+const ann = (day, hhmm, sig, type, more = {}) => ({ AdvertisedTimeAtLocation: `2026-12-${day}T${hhmm}:00.000+01:00`, LocationSignature: sig, ActivityType: type === 'A' ? 'Ankomst' : 'Avgang', ...more });
+const order = (list) => splitLoops(trainJourney(pickRun(list), (s) => s, '2026-12-25T10:00').stops).map((s) => `${s.signature} ${(s.arrival || s.departure).scheduled}`);
+
+test('tåg över midnatt: gårdagens slutbit hör inte till kvällens körning (Öresundståg 1165)', () => {
+  const evening = (d, n) => [ann(d, '21:48', 'Ck', 'D'), ann(d, '23:20', 'Cr', 'A'), ann(d, '23:25', 'Cr', 'D'), ann(n, '00:19', 'Lu', 'A'), ann(n, '00:21', 'Lu', 'D'), ann(n, '00:33', 'Mc', 'A')];
+  const tail = (d) => [ann(d, '00:35', 'Mc', 'D'), ann(d, '00:42', 'Hie', 'A'), ann(d, '00:44', 'Hie', 'D')];
+  const want = ['Ck 21:48', 'Cr 23:20', 'Lu 00:19', 'Mc 00:33', 'Hie 00:42'];
+  assert.deepEqual(order([...tail('24'), ...evening('24', '25'), ...tail('25'), ...evening('25', '26')]), want);
+});
+
+test('en lös rad från ett annat tåg med samma nummer räknas inte (VR 2023)', () => {
+  const list = [ann('24', '07:49', 'Cst', 'D'), ann('24', '07:59', 'Flb', 'D'), ann('24', '10:03', 'Sk', 'A'), ann('24', '10:03', 'Sk', 'D'), ann('24', '11:35', 'G', 'A'), ann('24', '15:59', 'Flb', 'D', { Canceled: true })];
+  assert.deepEqual(order(list), ['Cst 07:49', 'Flb 07:59', 'Sk 10:03', 'G 11:35']);
+});
+
+test('slingan runt Malmö: stationen står två gånger, i rätt ordning (Pågatåg 1405)', () => {
+  const list = [ann('24', '06:50', 'Kg', 'D'), ann('24', '07:15', 'Mc', 'A'), ann('24', '07:17', 'Mc', 'D'), ann('24', '07:19', 'Tri', 'A'), ann('24', '07:19', 'Tri', 'D'), ann('24', '07:37', 'Öv', 'A'), ann('24', '07:38', 'Öv', 'D'), ann('24', '07:41', 'Mc', 'A')];
+  assert.deepEqual(order(list), ['Kg 06:50', 'Mc 07:17', 'Tri 07:19', 'Öv 07:37', 'Mc 07:41']);
+});
+
+test('ett långt uppehåll på vägen, och två dygn i rad, ger ändå en hel körning', () => {
+  const run = (d, n) => [ann(d, '20:00', 'Cst', 'D'), ann(d, '23:00', 'Suc', 'A'), ann(d, '23:10', 'Suc', 'D'), ann(n, '02:50', 'Um', 'A')];
+  assert.deepEqual(order([...run('24', '25'), ...run('25', '26')]), ['Cst 20:00', 'Suc 23:00', 'Um 02:50']);
+  assert.deepEqual(pickRun([]), []);
 });
 
 const SHELL =
