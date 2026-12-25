@@ -257,3 +257,11 @@ test('omdirigerat flyg känns igen (DIV eller statustext), och landing() säger 
   const c = normalizeFlight({ flightId: 'SK1415', departureAirportSwedish: 'Stockholm', arrivalTime: { scheduledUtc: utcIn(20) } }, 'arrivals');
   assert.equal(c.diverted, undefined);
 });
+
+test('destinationens kod läses ur FlightLegIdentifier, men aldrig en mellanlandning', () => {
+  const leg = (iata) => ({ FlightLegIdentifier: { DepartureAirportIata: 'ARN', ArrivalAirportIata: iata } });
+  assert.equal(normalizeFlight(flight('SK525', 60, leg('LHR')), 'departures').placeIata, 'LHR');
+  const via = { ArrivalAirportSwedish: 'Sveg', ViaDestinations: [{ AirportSwedish: 'Mora', AirportIata: 'MXX' }] };
+  assert.equal(normalizeFlight(flight('JON032', 60, { ...via, ...leg('MXX') }), 'departures').placeIata, undefined);
+  assert.equal(normalizeFlight(flight('JON032', 60, { ...via, ...leg('EVG') }), 'departures').placeIata, 'EVG');
+});
