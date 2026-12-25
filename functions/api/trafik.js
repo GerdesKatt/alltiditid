@@ -27,7 +27,7 @@ import { badBody, evaluateHealth, evaluateHours, isFailure, sourceOf } from '../
 import { shortLineName, trackText } from '../../lib/lineNames.mjs';
 import { summarize } from '../../lib/punctuality.mjs';
 import { BACKFILL_DAYS, STATS_DAYS, hasOwnPage, hourRows, missingHours, statsFor, summarizeTrains } from '../../lib/trainStats.mjs';
-import { fillShell, indexPage, isIndexable, missingPage, routePage, routeSlug, statStops, trainPage, trainPath, trainRecord, trainSitemap } from '../../lib/trainPage.mjs';
+import { fillShell, indexPage, isIndexable, missingPage, pickRun, routePage, routeSlug, splitLoops, statStops, trainPage, trainPath, trainRecord, trainSitemap } from '../../lib/trainPage.mjs';
 import { isLongRoute, routeKm } from '../../lib/compensationRule.mjs';
 import { compensationLink } from '../../lib/compensation.ts';
 import { rainSoon, smhiUrls } from '../../lib/rain.mjs';
@@ -5514,13 +5514,16 @@ async function buildTrainPage(number, lastDay, env, context, origin) {
   const today = nowLocal.slice(0, 10);
   let journey = null;
   for (const date of new Set([lastDay || today, today])) {
-    const found = trainJourney(
-      await trafikverketQuery(key, `<AND><EQ name="AdvertisedTrainIdent" value="${number}" /><EQ name="ScheduledDepartureDateTime" value="${date}" /></AND>`, 500),
-      stationNamer(stations),
-      nowLocal
+    // Också dygnet efter: ett tåg över midnatt kan ha sin sista bit där (pickRun).
+    const next = new Date(Date.parse(`${date}T12:00:00Z`) + 86400_000).toISOString().slice(0, 10);
+    const anns = await trafikverketQuery(
+      key,
+      `<AND><EQ name="AdvertisedTrainIdent" value="${number}" /><OR><EQ name="ScheduledDepartureDateTime" value="${date}" /><EQ name="ScheduledDepartureDateTime" value="${next}" /></OR></AND>`,
+      800
     );
+    const found = trainJourney(pickRun(anns), stationNamer(stations), nowLocal);
     if (found.stops.length > 1) {
-      journey = { ...found, number };
+      journey = { ...found, number, stops: splitLoops(found.stops) };
       break;
     }
   }
