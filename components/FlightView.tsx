@@ -3,7 +3,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { markTrackChanges } from '../lib/trackChanges.mjs';
 import type { BoardDirection, Flight, SecurityQueue } from '../lib/types';
-import { AIRPORTS, airportByIata, dayChip, dayHeading, flightDays, flightMatches, futureFlightDay, otherAirports } from '../lib/flights.mjs';
+import { AIRPORTS, airportByIata, type Airport, dayChip, dayHeading, flightDays, flightMatches, futureFlightDay, otherAirports } from '../lib/flights.mjs';
+import { HUB_AIRLINE, timetableSource } from '../lib/hubFlights.mjs';
 import { parseLocal } from '../lib/lineFormat';
 import DirectionToggle from './DirectionToggle';
 import QueueForecast from './QueueForecast';
@@ -100,7 +101,7 @@ export default function FlightView({ initialAirport }: Props) {
   const today = stockholmMinute(now).slice(0, 10);
   const day = futureFlightDay(pickedDay, today);
   const [ready, setReady] = useState(false);
-  // "Övriga flygplatser": Avinors 42 utanför Oslo, i en lista med sök i stället för i raden.
+  // "Övriga flygplatser": små svenska och Avinors 42 utanför Oslo, i en lista med sök i stället för i raden.
   const [othersOpen, setOthersOpen] = useState(false);
   const [othersQuery, setOthersQuery] = useState('');
 
@@ -266,16 +267,13 @@ export default function FlightView({ initialAirport }: Props) {
           }}
           style={{ borderTop: `2px solid ${colors.text}`, paddingTop: '10px', marginBottom: '18px' }}
         >
-          <span style={{ ...labelStyle, display: 'block', marginBottom: '8px' }}>
-            {t('Norge · flygdata från Avinor', 'Norway · flight data from Avinor')}
-          </span>
           <input
             spellCheck={false}
             type="search"
             autoFocus
             value={othersQuery}
             onChange={(e) => setOthersQuery(e.target.value)}
-            placeholder={t('Stad, flygplats eller kod (t.ex. BGO)', 'City, airport or code (e.g. BGO)')}
+            placeholder={t('Stad, flygplats eller kod (t.ex. Mora)', 'City, airport or code (e.g. Mora)')}
             aria-label={t('Sök bland övriga flygplatser', 'Search other airports')}
             style={{
               width: '100%',
@@ -295,13 +293,21 @@ export default function FlightView({ initialAirport }: Props) {
             if (!list.length) {
               return (
                 <p style={{ margin: '8px 0 0', color: colors.textDim, fontSize: 'var(--fs-2)' }}>
-                  {t('Ingen flygplats med det namnet. Svenska flygplatser och Oslo finns i raden ovanför.', 'No airport by that name. Swedish airports and Oslo are in the row above.')}
+                  {t('Ingen flygplats med det namnet. De större svenska och Oslo finns i raden ovanför.', 'No airport by that name. The larger Swedish ones and Oslo are in the row above.')}
                 </p>
               );
             }
+            const groups = [
+              { title: t('Sverige · Jonairs linjer', 'Sweden · Jonair routes'), airports: list.filter((a) => a.source === 'hub') },
+              { title: t('Norge · flygdata från Avinor', 'Norway · flight data from Avinor'), airports: list.filter((a) => a.source !== 'hub') },
+            ].filter((g) => g.airports.length);
             return (
-              <ul style={{ listStyle: 'none', margin: 0, padding: 0, maxHeight: '320px', overflowY: 'auto' }}>
-                {list.map((a) => (
+              <div style={{ maxHeight: '320px', overflowY: 'auto' }}>
+              {groups.map((g) => (
+              <React.Fragment key={g.title}>
+              <h2 style={{ ...labelStyle, margin: '10px 0 2px' }}>{g.title}</h2>
+              <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+                {g.airports.map((a) => (
                   <li key={a.iata} style={{ borderBottom: `1px solid ${colors.border}` }}>
                     <button
                       type="button"
@@ -337,6 +343,9 @@ export default function FlightView({ initialAirport }: Props) {
                   </li>
                 ))}
               </ul>
+              </React.Fragment>
+              ))}
+              </div>
             );
           })()}
           <p style={{ margin: '8px 0 0', color: colors.textDim, fontSize: 'var(--fs-2)' }}>
@@ -580,6 +589,8 @@ export default function FlightView({ initialAirport }: Props) {
               ' (Flydata fra Avinor). Always check times and gate with your airline.'
             )}
           </>
+        ) : airportObj.source === 'hub' ? (
+          <HubNote airport={airportObj} />
         ) : (
           t(
             'Flyginformation från Swedavia. Kontrollera alltid tider och gate med ditt flygbolag.',
@@ -589,6 +600,44 @@ export default function FlightView({ initialAirport }: Props) {
       </p>
     </section>
   );
+}
+
+/** Vad som är live och vad som är tidtabell på de små flygplatserna. */
+function HubNote({ airport }: { airport: Airport }) {
+  const { t } = useLang();
+  const hub = airportByIata(airport.hub)?.short || '';
+  // "på Arlanda" men "i Luleå".
+  const at = airport.hub === 'ARN' ? `på ${hub}` : `i ${hub}`;
+  const source = timetableSource(airport.iata);
+  const tel = <a href={`tel:${HUB_AIRLINE.phone.replace(/\D/g, '')}`} style={{ color: colors.accent, whiteSpace: 'nowrap' }}>{HUB_AIRLINE.phone}</a>;
+  return (
+    <>
+      {t(
+        `${airport.short} har ingen öppen livetavla. Förseningar och inställda flyg kommer från Swedavias tavla ${at}. `,
+        `${airport.short} has no open live board. Delays and cancellations come from Swedavia's board at ${hub}. `
+      )}
+      {source ? (
+        <>
+          {t('Planerad är tiden i ', 'Scheduled is the time in ')}
+          <a href={source} target="_blank" rel="noopener noreferrer" style={{ color: colors.accent }}>
+            {t('flygplatsens tidtabell', "the airport's timetable")}
+          </a>
+          {t(`. Beräknad räknar vi ut från tiden ${at}. `, `. Estimated is worked out from the time at ${hub}. `)}
+        </>
+      ) : (
+        t(`Klockslagen i ${airport.short} finns inte öppet, så tavlan visar tiden ${at}. `, `Times at ${airport.short} are not public, so the board shows the time at ${hub}. `)
+      )}
+      {t(`Kontrollera din tid med ${HUB_AIRLINE.name}, `, `Check your time with ${HUB_AIRLINE.name}, `)}
+      {tel}.
+    </>
+  );
+}
+
+/** Flyget på navet i andra änden av linjen, kort: "Landar 07:50 · +20", "Lyfte 09:18". */
+function hubLine(f: Flight, arrivals: boolean, t: (sv: string, en: string) => string): string {
+  const h = f.hub!;
+  const verb = arrivals ? (h.done ? t('Lyfte', 'Departed') : t('Lyfter', 'Departs')) : h.done ? t('Landade', 'Landed') : t('Landar', 'Lands');
+  return `${verb} ${h.time}${h.delayMinutes ? ` · +${h.delayMinutes}` : ''}`;
 }
 
 function FlightRow({
@@ -611,7 +660,7 @@ function FlightRow({
   const { lang, t } = useLang();
   const cancelled = f.status === 'cancelled';
   const delayed = f.status === 'delayed';
-  const left = countdown(f, now, lang);
+  const left = f.planned ? '' : countdown(f, now, lang);
   const statusText = flightStatus(lang === 'en' && f.statusTextEn ? f.statusTextEn : f.statusText, lang);
   const where = !arrivals && f.gate
     ? `Gate ${f.gate}${f.previousGate ? ` (${t('ny', 'new')}, ${t('var', 'was')} ${f.previousGate})` : ''}`
@@ -646,7 +695,8 @@ function FlightRow({
     window.addEventListener(BAG_PREF_EVENT, sync);
     return () => window.removeEventListener(BAG_PREF_EVENT, sync);
   }, []);
-  const plan = arrivals ? null : gatePlan(f, airport, queueNow ?? (usingTypical ? typical : null), { bags });
+  // Små flygplatser (planned): varken gate eller säker avgångstid, så ingen plan för security.
+  const plan = arrivals || f.planned ? null : gatePlan(f, airport, queueNow ?? (usingTypical ? typical : null), { bags });
   const nowLocal = stockholmMinute(now);
   // Med väska: lämna den först. Har inlämningen redan stängt säger kortet det.
   const bagsFirst = Boolean(plan?.atBagDropAt && nowLocal <= plan.atBagDropAt);
@@ -663,8 +713,16 @@ function FlightRow({
     return () => window.removeEventListener(MY_FLIGHT_EVENT, sync);
   }, []);
   const saved = isMyFlight(mine, airport, f.flightId, f.scheduledAt);
+  const hubLate = Boolean(f.hub?.delayMinutes) && !cancelled;
   const statusLine = cancelled
     ? t('Inställt', 'Cancelled')
+    : f.hub
+    ? // Händer något på navet, eller är tiden här okänd, säger raden det. Annars varifrån tiden kommer.
+      hubLate || f.hub.done || f.planned === 'hub'
+      ? hubLine(f, arrivals, t)
+      : f.planned === 'estimated'
+      ? t('Beräknad', 'Estimated')
+      : t('Planerad', 'Scheduled')
     : gone
     ? t('Gate stängd', 'Gate closed')
     : f.done
@@ -709,6 +767,30 @@ function FlightRow({
     if (plan.bags) details.push([t('Bagaget stänger', 'Bag drop closes'), `${t('ca', '~')} ${plan.bagDropCloses}`]);
     if (plan.passport) details.push([t('Passkontroll', 'Passport control'), t('Ja, utanför Schengen', 'Yes, outside Schengen')]);
   }
+  if (f.hub) {
+    const here = airportByIata(airport)?.short || '';
+    details.push([
+      arrivals ? t(`Framme i ${here}`, `Arrives in ${here}`) : t(`Från ${here}`, `Leaves ${here}`),
+      f.planned === 'timetable'
+        ? t(`${f.scheduledTime} enligt tidtabellen`, `${f.scheduledTime} by the timetable`)
+        : f.planned === 'estimated'
+        ? t(`ca ${f.scheduledTime}, räknat från ${f.hub.name}`, `about ${f.scheduledTime}, worked out from ${f.hub.name}`)
+        : t(`Fråga ${HUB_AIRLINE.name}, ${HUB_AIRLINE.phone}`, `Ask ${HUB_AIRLINE.name}, ${HUB_AIRLINE.phone}`),
+    ]);
+    if (!cancelled) {
+      details.push([
+        f.hub.name,
+        [
+          hubLine(f, arrivals, t).split(' · ')[0],
+          hubLate ? t(`${f.hub.delayMinutes} min sent`, `${f.hub.delayMinutes} min late`) : '',
+          f.hub.terminal ? `Terminal\u00a0${f.hub.terminal}` : '',
+          arrivals && f.hub.gate ? `Gate\u00a0${f.hub.gate}` : '',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      ]);
+    }
+  }
   if (f.via?.length) details.push([t('Via', 'Via'), f.via.join(', ')]);
   if (notes.length) details.push([t('Status', 'Status'), notes.join(' · ')]);
   if (left && statusLine !== left) details.push([arrivals ? t('Landar', 'Lands') : t('Avgår', 'Departs'), left]);
@@ -717,7 +799,7 @@ function FlightRow({
   if (!arrivals && !cancelled && f.checkIn) details.push([t('Incheckning', 'Check-in'), `${t('Disk', 'Desk')} ${f.checkIn.replace(/(\d)\s*-\s*(\d)/g, '$1–$2')}`]);
   // Kötiden i säkerheten visas i raden ovanför tavlan och i förklaringen, inte en tredje gång här.
   if (!arrivals && !cancelled && queueText && !plan) details.push([t('Säkerhetskontroll nu', 'Security now'), queueText]);
-  const pickupHref = arrivals && !cancelled && !f.done ? flightPickupLink({ flightId: f.flightId, airport, scheduledAt: f.scheduledAt }, '') : null;
+  const pickupHref = arrivals && !f.planned && !cancelled && !f.done ? flightPickupLink({ flightId: f.flightId, airport, scheduledAt: f.scheduledAt }, '') : null;
   if (f.codeshare?.length) details.push([t('Även som', 'Also as'), f.codeshare.join(', ')]);
 
   return (
@@ -800,15 +882,16 @@ function FlightRow({
               textDecoration: cancelled ? 'line-through' : 'none',
             }}
           >
-            {f.scheduledTime}
+            {/* Okänd tid i orten: ett streck, så att Arlandas tid aldrig läses som avgången här. */}
+            {f.planned === 'hub' ? <span aria-label={t('Tid saknas', 'No time')}>–</span> : f.planned === 'estimated' ? <><span style={{ fontSize: 'var(--fs-2)' }}>{t('ca', '~')} </span>{f.scheduledTime}</> : f.scheduledTime}
           </span>
           {statusLine ? (
             <span
               style={{
                 display: 'block',
                 fontSize: 'var(--fs-2)',
-                fontWeight: cancelled || (delayed && !f.done) ? 700 : 400,
-                color: cancelled ? colors.cancelledText : delayed && !f.done ? colors.amber : colors.textDim,
+                fontWeight: cancelled || ((delayed || hubLate) && !f.done) ? 700 : 400,
+                color: cancelled ? colors.cancelledText : (delayed || hubLate) && !f.done ? colors.amber : colors.textDim,
                 whiteSpace: 'nowrap',
               }}
             >

@@ -1,7 +1,8 @@
 import { flightCacheSeconds } from '../../lib/flightRefresh.mjs';
 import { saysSomething } from '../../lib/disruptionText.mjs';
 import { historyRows, saveHistory } from '../../lib/history.mjs';
-import { LATER_DAY_CACHE_SECONDS, airportByIata, datesToFetch, flightBoard, flightsOnDay, futureFlightDay, utcDatesForDay, normalizeFlight, pick as pickField, waitTimes } from '../../lib/flights.mjs';
+import { AIRPORTS, LATER_DAY_CACHE_SECONDS, airportByIata, datesToFetch, flightBoard, flightsOnDay, futureFlightDay, utcDatesForDay, normalizeFlight, pick as pickField, waitTimes } from '../../lib/flights.mjs';
+import { hubBoard, servesAirport } from '../../lib/hubFlights.mjs';
 import { AVINOR_AIRLINE_NAMES, AVINOR_AIRPORT_NAMES, AVINOR_FLIGHTS, avinorBoard, parseNames } from '../../lib/avinor.mjs';
 import { countDepartures, departuresByHour, typicalDay } from '../../lib/queueForecast.mjs';
 import { departureRows, latestQueues, logDepartures, logQueues, queueRows } from '../../lib/queueLog.mjs';
@@ -4610,6 +4611,7 @@ async function handleFlights(url, env, context) {
   if (airport.source === 'avinor') {
     return day ? handleAvinorDay(airport, direction, day, context) : handleAvinorFlights(airport, direction, context);
   }
+  if (airport.source === 'hub') return handleHubFlights(airport, direction, day, url, env, context);
   const key = env && env.SWEDAVIA_FLIGHTINFO_KEY;
   if (!key) return jsonResponse({ error: 'Flygtiderna går inte att hämta just nu. Försök igen om en stund.' }, 503);
   if (day) return handleSwedaviaDay(airport, direction, day, key, env, context);
@@ -4670,18 +4672,30 @@ async function handleFlights(url, env, context) {
     else await log;
   }
 
+  const updatedAt = new Date().toISOString();
   const body = {
     airport: airport.iata,
     airportName: airport.name,
     direction,
-    flights: flightBoard(bodies, direction, swedishDateTime(new Date().toISOString())),
+    flights: flightBoard(bodies, direction, swedishDateTime(updatedAt)),
     source: 'swedavia',
-    updatedAt: new Date().toISOString(),
+    updatedAt,
   };
   // Inga flyg alls på en svensk flygplats: troligen ett ändrat format hos Swedavia. Den sparade
   // tavlan visas i stället och skrivs inte över med en tom (backendpanelen runda 2).
   if (body.flights.length === 0 && bodies.some((b) => b && typeof b === 'object' && !pickField(b, 'Flights'))) {
     return staleOr(staleKey, { error: 'Flygtiderna gick inte att läsa just nu.' }, 502);
+  }
+  const small = AIRPORTS.filter((a) => a.hub === airport.iata);
+  if (small.length) {
+    // Flygen till och från de små flygplatserna, tre timmar bakåt: planet som lyfte från Arlanda
+    // för en timme sedan är borta från Arlandas tavla men på väg till Torsby (handleHubFlights).
+    const flights = flightBoard(bodies, direction, swedishDateTime(updatedAt), 180).filter((f) => small.some((a) => servesAirport(a, f)));
+    await cachePut(
+      cacheKeyFor('flyg-linjer', airport.iata, direction),
+      jsonResponse({ flights, updatedAt }, 200, { 'Cache-Control': `public, max-age=${FLIGHT_STALE_SECONDS}` }),
+      context
+    );
   }
   const response = jsonResponse(body, 200, { 'Cache-Control': `public, max-age=${await flightRefreshSeconds(env)}` });
   await cachePut(freshKey, response.clone(), context);
@@ -4739,6 +4753,42 @@ async function handleSwedaviaDay(airport, direction, day, key, env, context) {
     { airport: airport.iata, airportName: airport.name, direction, date: day, flights, source: 'swedavia', updatedAt: new Date().toISOString() },
     200,
     { 'Cache-Control': 'public, max-age=900' }
+  );
+}
+
+/**
+ * En liten flygplats utan öppen tavla: navets tavla åt andra hållet, med samma cache och samma
+ * dygnsgräns som när någon öppnar den, så att Torsby aldrig kostar egna anrop hos Swedavia.
+ */
+async function handleHubFlights(airport, direction, day, url, env, context) {
+  const hub = airportByIata(airport.hub);
+  const other = direction === 'arrivals' ? 'departures' : 'arrivals';
+  const hubUrl = new URL(url);
+  hubUrl.searchParams.set('airport', hub.iata);
+  hubUrl.searchParams.set('direction', other);
+  const res = await handleFlights(hubUrl, env, context);
+  if (!res.ok) return res;
+  const board = await res.json();
+  let flights = board.flights;
+  if (!day) {
+    // Samma hämtning, men med de flyg som redan lyft från navet.
+    const lines = await cacheGet(cacheKeyFor('flyg-linjer', hub.iata, other));
+    const saved = lines ? await lines.json().catch(() => null) : null;
+    if (saved && saved.updatedAt === board.updatedAt) flights = saved.flights;
+  }
+  return jsonResponse(
+    {
+      airport: airport.iata,
+      airportName: airport.name,
+      direction,
+      ...(day ? { date: day } : {}),
+      flights: hubBoard(airport, hub, direction, flights, swedishDateTime(new Date().toISOString())),
+      source: 'hub',
+      updatedAt: board.updatedAt,
+      ...(board.stale ? { stale: true } : {}),
+    },
+    200,
+    { 'Cache-Control': `public, max-age=${day ? 900 : 60}` }
   );
 }
 

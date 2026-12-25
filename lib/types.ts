@@ -121,6 +121,13 @@ export type Flight = {
   domestic?: boolean;
   /** Flygplatsen säger att flyget går utanför Schengen (Avinor dom_int I). */
   nonSchengen?: boolean;
+  /**
+   * Liten flygplats utan öppen tavla (lib/hubFlights.mjs): varifrån tiden i orten kommer.
+   * 'timetable' tidtabellen, 'estimated' räknad från navets tid, 'hub' okänd (scheduledAt är navets).
+   */
+  planned?: 'timetable' | 'estimated' | 'hub';
+  /** Samma flyg på navet i andra änden av linjen, live. */
+  hub?: { name: string; scheduledTime: string; time: string; delayMinutes?: number; done?: boolean; terminal?: string; gate?: string };
 };
 
 /** Kötid i en säkerhetskontroll (action=waittimes). */
