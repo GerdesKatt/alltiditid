@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { onRequest } from '../functions/api/trafik.js';
 import { airportByIata, airportForQuery, otherAirports } from '../lib/flights.mjs';
-import { hubBoard } from '../lib/hubFlights.mjs';
+import { hubBoard, LINK_AIRPORTS, linkAirports } from '../lib/hubFlights.mjs';
 
 const ARN = airportByIata('ARN');
 const LLA = airportByIata('LLA');
@@ -47,6 +47,45 @@ test('Pajala: ändrad tid på Luleå ger beräknad tid, och fredagens egen rad a
   assert.deepEqual(list.map((x) => [x.scheduledTime, x.planned]), [['07:10', 'estimated'], ['19:00', 'timetable']]);
   const [fri] = board('PJA', 'arrivals', [f('JON012', 'Pajala', '10:10')], NOW, LLA);
   assert.deepEqual([fri.scheduledTime, fri.planned], ['10:45', 'timetable']);
+});
+
+const hp = (id, place, iata, time, via) => f(id, place, time, { airline: 'PopulAir', airlineIata: 'HP', placeIata: iata, ...(via ? { via: [via[0]], viaIata: [via[1]] } : {}) });
+const LYC = ['Lycksele', 'LYC'];
+const VHM = ['Vilhelmina', 'VHM'];
+const times = (iata, direction, flights) => board(iata, direction, flights).map((x) => [x.flightId, x.scheduledTime, x.planned]);
+
+test('flyg med mellanlandning syns på båda orterna, med sträckans egen flygtid', () => {
+  const out = [hp('HP422', 'Vilhelmina', 'VHM', '09:00', LYC), hp('HP772', 'Arvidsjaur', 'AJR', '13:00', VHM), hp('HP782', 'Arvidsjaur', 'AJR', '08:30'), hp('HP752', 'Hemavan Tärnaby', 'HMV', '08:50', LYC)];
+  assert.deepEqual(times('LYC', 'arrivals', out), [['HP752', '10:20', 'timetable'], ['HP422', '10:30', 'estimated']]);
+  assert.deepEqual(times('VHM', 'arrivals', out), [['HP422', '11:10', 'estimated'], ['HP772', '14:30', 'estimated']]);
+  assert.deepEqual(times('AJR', 'arrivals', out), [['HP782', '10:10', 'estimated'], ['HP772', '15:30', 'estimated']]);
+  assert.deepEqual(times('HMV', 'arrivals', out), [['HP752', '11:20', 'timetable']]);
+  assert.deepEqual(board('LYC', 'arrivals', out)[0].via, undefined);
+  assert.deepEqual(board('HMV', 'arrivals', out)[0].via, ['Lycksele']);
+});
+
+test('avgången räknas bakåt från navet, och Gällivare och Karlstad gissas inte', () => {
+  const back = [hp('HP753', 'Hemavan Tärnaby', 'HMV', '19:10', LYC), hp('HP743', 'Gällivare', 'GEV', '16:40'), f('SK1013', 'Skellefteå', '11:20', { placeIata: 'SFT' }), f('OJ626', 'Karlstad', '13:55', { placeIata: 'KSD' })];
+  assert.deepEqual(times('HMV', 'departures', back), [['HP753', '16:40', 'estimated']]);
+  assert.deepEqual(times('LYC', 'departures', back), [['HP753', '17:40', 'estimated']]);
+  assert.deepEqual(times('SFT', 'departures', back), [['SK1013', '10:10', 'estimated']]);
+  assert.deepEqual(times('GEV', 'departures', back), [['HP743', '16:40', 'hub']]);
+  assert.deepEqual(times('KSD', 'departures', back), [['OJ626', '13:55', 'hub']]);
+  // Utan egen tidtabell heter det aldrig "enligt tidtabellen".
+  assert.deepEqual(times('GEV', 'arrivals', [hp('HP742', 'Gällivare', 'GEV', '10:40')]), [['HP742', '12:40', 'estimated']]);
+});
+
+test('varje liten flygplats har ett nav hos Swedavia, och länkarna krockar inte med dem', () => {
+  const small = otherAirports().filter((a) => a.source === 'hub');
+  assert.equal(small.length, 21);
+  for (const a of small) {
+    assert.ok(airportByIata(a.hub) && !airportByIata(a.hub).source, a.iata);
+    assert.equal(board(a.iata, 'departures', [f('XX1', a.short, '12:00', { placeIata: a.iata })], NOW, airportByIata(a.hub)).length, 1, a.iata);
+  }
+  assert.ok(LINK_AIRPORTS.every((a) => a.url.startsWith('https://') && !airportByIata(a.iata)));
+  assert.deepEqual(linkAirports('linkoping').map((a) => a.iata), ['LPI']);
+  assert.equal(airportForQuery('växjö').iata, 'VXO');
+  assert.equal(airportForQuery('angelholm').iata, 'AGH');
 });
 
 test('försening och inställt kommer från navet', () => {

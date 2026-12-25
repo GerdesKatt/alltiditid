@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { markTrackChanges } from '../lib/trackChanges.mjs';
 import type { BoardDirection, Flight, SecurityQueue } from '../lib/types';
 import { AIRPORTS, airportByIata, type Airport, dayChip, dayHeading, flightDays, flightMatches, futureFlightDay, otherAirports } from '../lib/flights.mjs';
-import { HUB_AIRLINE, timetableSource } from '../lib/hubFlights.mjs';
+import { airlinePhone, linkAirports, timetableSource, type LinkAirport } from '../lib/hubFlights.mjs';
 import { parseLocal } from '../lib/lineFormat';
 import DirectionToggle from './DirectionToggle';
 import QueueForecast from './QueueForecast';
@@ -290,24 +290,42 @@ export default function FlightView({ initialAirport }: Props) {
           />
           {(() => {
             const list = otherAirports(othersQuery);
-            if (!list.length) {
+            const links = linkAirports(othersQuery);
+            if (!list.length && !links.length) {
               return (
                 <p style={{ margin: '8px 0 0', color: colors.textDim, fontSize: 'var(--fs-2)' }}>
                   {t('Ingen flygplats med det namnet. De större svenska och Oslo finns i raden ovanför.', 'No airport by that name. The larger Swedish ones and Oslo are in the row above.')}
                 </p>
               );
             }
-            const groups = [
-              { title: t('Sverige · Jonairs linjer', 'Sweden · Jonair routes'), airports: list.filter((a) => a.source === 'hub') },
+            const groups: { title: string; airports?: Airport[]; links?: LinkAirport[] }[] = [
+              { title: t('Sverige', 'Sweden'), airports: list.filter((a) => a.source === 'hub').sort((a, b) => a.short.localeCompare(b.short, 'sv')) },
+              { title: t('Sverige · tavlan finns hos flygplatsen', "Sweden · on the airport's own site"), links },
               { title: t('Norge · flygdata från Avinor', 'Norway · flight data from Avinor'), airports: list.filter((a) => a.source !== 'hub') },
-            ].filter((g) => g.airports.length);
+            ].filter((g) => (g.airports || g.links || []).length);
             return (
               <div style={{ maxHeight: '320px', overflowY: 'auto' }}>
               {groups.map((g) => (
               <React.Fragment key={g.title}>
               <h2 style={{ ...labelStyle, margin: '10px 0 2px' }}>{g.title}</h2>
               <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-                {g.airports.map((a) => (
+                {(g.links || []).map((a) => (
+                  <li key={a.iata} style={{ borderBottom: `1px solid ${colors.border}` }}>
+                    <a
+                      href={a.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ display: 'flex', alignItems: 'center', gap: '10px', minHeight: '44px', color: colors.text, fontSize: 'var(--fs-3)', fontWeight: 700, textDecoration: 'none' }}
+                    >
+                      <span style={{ flex: '1 1 auto' }}>{a.short}</span>
+                      <span style={{ color: colors.textDim, fontWeight: 400, fontSize: 'var(--fs-2)' }}>
+                        {a.iata} <span aria-hidden="true">↗</span>
+                        <span className="sr-only">{t('öppnas i en ny flik', 'opens in a new tab')}</span>
+                      </span>
+                    </a>
+                  </li>
+                ))}
+                {(g.airports || []).map((a) => (
                   <li key={a.iata} style={{ borderBottom: `1px solid ${colors.border}` }}>
                     <button
                       type="button"
@@ -319,7 +337,7 @@ export default function FlightView({ initialAirport }: Props) {
                       style={{
                         display: 'flex',
                         width: '100%',
-                        alignItems: 'baseline',
+                        alignItems: 'center',
                         gap: '10px',
                         minHeight: '44px',
                         padding: '0',
@@ -590,7 +608,7 @@ export default function FlightView({ initialAirport }: Props) {
             )}
           </>
         ) : airportObj.source === 'hub' ? (
-          <HubNote airport={airportObj} />
+          <HubNote airport={airportObj} flights={flights} />
         ) : (
           t(
             'Flyginformation från Swedavia. Kontrollera alltid tider och gate med ditt flygbolag.',
@@ -602,33 +620,43 @@ export default function FlightView({ initialAirport }: Props) {
   );
 }
 
-/** Vad som är live och vad som är tidtabell på de små flygplatserna. */
-function HubNote({ airport }: { airport: Airport }) {
+/** Vad som är live och vad som är tidtabell på de små flygplatserna. Bara det som syns på tavlan förklaras. */
+function HubNote({ airport, flights }: { airport: Airport; flights: Flight[] }) {
   const { t } = useLang();
   const hub = airportByIata(airport.hub)?.short || '';
   // "på Arlanda" men "i Luleå".
-  const at = airport.hub === 'ARN' ? `på ${hub}` : `i ${hub}`;
+  const at = airport.hub === 'LLA' ? `i ${hub}` : `på ${hub}`;
   const source = timetableSource(airport.iata);
-  const tel = <a href={`tel:${HUB_AIRLINE.phone.replace(/\D/g, '')}`} style={{ color: colors.accent, whiteSpace: 'nowrap' }}>{HUB_AIRLINE.phone}</a>;
+  const shows = (kind: Flight['planned']) => flights.some((f) => f.planned === kind);
+  const airlines = [...new Map(flights.map((f) => [f.airlineIata, f])).values()].filter((f) => airlinePhone(f.airlineIata));
   return (
     <>
       {t(
-        `${airport.short} har ingen öppen livetavla. Förseningar och inställda flyg kommer från Swedavias tavla ${at}. `,
-        `${airport.short} has no open live board. Delays and cancellations come from Swedavia's board at ${hub}. `
+        `Bara flygen till och från ${hub} visas. Förseningar och inställda flyg kommer från Swedavias tavla ${at}. `,
+        `Only flights to and from ${hub} are shown. Delays and cancellations come from Swedavia's board at ${hub}. `
       )}
       {source ? (
         <>
-          {t('Planerad är tiden i ', 'Scheduled is the time in ')}
+          {shows('timetable') ? t('Planerad är tiden i ', 'Scheduled is the time in ') : t('Se också ', 'See also ')}
           <a href={source} target="_blank" rel="noopener noreferrer" style={{ color: colors.accent }}>
             {t('flygplatsens tidtabell', "the airport's timetable")}
           </a>
-          {t(`. Beräknad räknar vi ut från tiden ${at}. `, `. Estimated is worked out from the time at ${hub}. `)}
+          {'. '}
         </>
-      ) : (
-        t(`Klockslagen i ${airport.short} finns inte öppet, så tavlan visar tiden ${at}. `, `Times at ${airport.short} are not public, so the board shows the time at ${hub}. `)
-      )}
-      {t(`Kontrollera din tid med ${HUB_AIRLINE.name}, `, `Check your time with ${HUB_AIRLINE.name}, `)}
-      {tel}.
+      ) : null}
+      {shows('estimated') ? t(`Beräknad räknar vi ut från tiden ${at} och flygtiden. `, `Estimated is worked out from the time at ${hub} and the flying time. `) : null}
+      {shows('hub') ? t(`Ett streck betyder att tiden i ${airport.short} inte finns öppet. `, `A dash means the time at ${airport.short} is not public. `) : null}
+      {t('Kontrollera din tid med flygbolaget', 'Check your time with the airline')}
+      {airlines.map((f, i) => (
+        <React.Fragment key={f.airlineIata}>
+          {i ? ', ' : ': '}
+          {f.airline}{' '}
+          <a href={`tel:${airlinePhone(f.airlineIata).replace(/\D/g, '')}`} style={{ color: colors.accent, whiteSpace: 'nowrap' }}>
+            {airlinePhone(f.airlineIata)}
+          </a>
+        </React.Fragment>
+      ))}
+      .
     </>
   );
 }
@@ -775,7 +803,7 @@ function FlightRow({
         ? t(`${f.scheduledTime} enligt tidtabellen`, `${f.scheduledTime} by the timetable`)
         : f.planned === 'estimated'
         ? t(`ca ${f.scheduledTime}, räknat från ${f.hub.name}`, `about ${f.scheduledTime}, worked out from ${f.hub.name}`)
-        : t(`Fråga ${HUB_AIRLINE.name}, ${HUB_AIRLINE.phone}`, `Ask ${HUB_AIRLINE.name}, ${HUB_AIRLINE.phone}`),
+        : [t(`Fråga ${f.airline || 'flygbolaget'}`, `Ask ${f.airline || 'the airline'}`), airlinePhone(f.airlineIata)].filter(Boolean).join(', '),
     ]);
     if (!cancelled) {
       details.push([
