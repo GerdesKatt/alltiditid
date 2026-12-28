@@ -106,6 +106,13 @@ test('ett långt uppehåll på vägen, och två dygn i rad, ger ändå en hel k�
   assert.deepEqual(pickRun([], '2026-12-24'), []);
 });
 
+test('nattågen till och från Narvik: nästa kvälls tåg är en egen körning (SJ 93 och 94)', () => {
+  const south = (d, n) => [ann(d, '15:46', 'Rgn', 'A'), ann(d, '15:51', 'Rgn', 'D'), ann(d, '17:48', 'Kra', 'A'), ann(d, '17:53', 'Kra', 'D'), ann(n, '10:13', 'Cst', 'A')];
+  assert.deepEqual(order([...south('24', '25'), ...south('25', '26')]), ['Rgn 15:46', 'Kra 17:48', 'Cst 10:13']);
+  const north = (d, n) => [ann(d, '18:12', 'Cst', 'D'), ann(n, '09:08', 'Kra', 'A'), ann(n, '09:13', 'Kra', 'D'), ann(n, '11:40', 'Rgn', 'A'), ann(n, '11:42', 'Rgn', 'D')];
+  assert.deepEqual(order([...north('24', '25'), ...north('25', '26')]), ['Cst 18:12', 'Kra 09:08', 'Rgn 11:40']);
+});
+
 test('rätt dag: inget tåg när det bara går dagen efter, och dagens korta körning före morgondagens långa', () => {
   const long = [ann('25', '08:00', 'Cst', 'D'), ann('25', '09:00', 'Nr', 'A'), ann('25', '09:02', 'Nr', 'D'), ann('25', '12:00', 'M', 'A')];
   assert.deepEqual(order(long), []);
