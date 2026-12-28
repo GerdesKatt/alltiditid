@@ -78,6 +78,8 @@ export default function PickupPage() {
   const [steady, setSteady] = useState<Steady | null>(null);
   const [said, setSaid] = useState('');
   const firstAnswer = useRef(false);
+  // Flyget har synts: tavlan tar bort det 15 min efter landning, men resenären är kvar inne längre.
+  const seenFlight = useRef(false);
 
   useEffect(() => {
     const l = readLink();
@@ -133,9 +135,12 @@ export default function PickupPage() {
           ? (data.flights as Flight[]).find((x) => x.flightId.replace(/\s+/g, '') === flightLink!.flightId && x.scheduledAt.slice(0, 16) === flightLink!.scheduledAt)
           : null;
         if (!f) {
+          // Senast kända läget gäller tills sidan säger att resan är slut (buggpanelen 28 dec 2026).
+          if (seenFlight.current && res.ok) return;
           setError(res.ok ? 'notfound' : 'net');
           return;
         }
+        seenFlight.current = true;
         setFlight(f);
         setError('');
         setUpdated(Date.now());
@@ -586,6 +591,11 @@ export default function PickupPage() {
         <p>
           {error === 'net'
             ? t('Kunde inte hämta flyget just nu. Sidan försöker igen.', 'Could not fetch the flight right now. Trying again.')
+            : (parseStockholm(flightLink.scheduledAt) ?? Infinity) < Date.now() - 30 * 60_000
+            ? t(
+                `${flightLink.flightId} har redan landat och syns inte längre på ankomsttavlan för ${airportName}.`,
+                `${flightLink.flightId} has already landed and is no longer on the ${airportName} arrivals board.`
+              )
             : t(
                 `Hittade inte ${flightLink.flightId} på ankomsttavlan för ${airportName}. Flyget syns där ungefär ett dygn före landning.`,
                 `Couldn't find ${flightLink.flightId} on the ${airportName} arrivals board. Flights show there about a day before landing.`

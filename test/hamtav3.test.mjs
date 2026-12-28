@@ -81,11 +81,14 @@ import { onRequest } from '../functions/api/trafik.js';
 test('action=ferryroad ger kamera, väder och störning vid färjeläget', async () => {
   const orig = globalThis.fetch;
   const end = new Date(Date.now() + 3600_000).toISOString();
+  // Bilden ska vara färsk: äldre än 3 h visas inte (buggpanelen 28 dec 2026).
+  const photo = new Date(Date.now() - 10 * 60_000);
+  const photoClock = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm', hour: '2-digit', minute: '2-digit' }).format(photo);
   const reply = (type, list) => new Response(JSON.stringify({ RESPONSE: { RESULT: [{ [type]: list }] } }), { status: 200 });
   globalThis.fetch = async (url, init) => {
     const body = String(init && init.body);
     if (body.includes('"FerryRoute"')) return reply('FerryRoute', [{ Name: 'Hönöleden', Harbor: [{ Id: 7 }], Geometry: { WGS84: LINE } }]);
-    if (body.includes('"Camera"')) return reply('Camera', [{ Id: 'a', Name: 'Hönö', Active: true, PhotoUrl: 'https://api.trafikinfo.trafikverket.se/v2/Images/a.jpg', PhotoTime: '2026-11-29T09:00:00+01:00', Geometry: { WGS84: 'POINT (11.701 57.701)' } }]);
+    if (body.includes('"Camera"')) return reply('Camera', [{ Id: 'a', Name: 'Hönö', Active: true, PhotoUrl: 'https://api.trafikinfo.trafikverket.se/v2/Images/a.jpg', PhotoTime: photo.toISOString(), Geometry: { WGS84: 'POINT (11.701 57.701)' } }]);
     if (body.includes('"WeatherMeasurepoint"')) return reply('WeatherMeasurepoint', [{ Name: 'Hönö', Geometry: { WGS84: 'POINT (11.71 57.70)' }, Observation: { Air: { Temperature: { Value: 3 } } } }]);
     if (body.includes('"Situation"')) return reply('Situation', [{ Deviation: [{ Id: 'f', MessageType: 'Färjor', SeverityCode: 4, EndTime: end, Header: 'Hönöleden: en färja i trafik', Geometry: { Point: { WGS84: 'POINT (11.71 57.705)' } } }] }]);
     return new Response('{}', { status: 404 });
@@ -95,7 +98,7 @@ test('action=ferryroad ger kamera, väder och störning vid färjeläget', async
     const body = await res.json();
     assert.equal(res.status, 200);
     assert.equal(body.camera.name, 'Hönö');
-    assert.equal(body.camera.at, '09:00');
+    assert.equal(body.camera.at, photoClock);
     assert.equal(body.weather.air, 3);
     assert.equal(body.events.length, 1);
     assert.equal(body.events[0].kind, 'ferry');

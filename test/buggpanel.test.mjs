@@ -297,3 +297,49 @@ test('Mitt tåg dagtid: gårdagens nattåg som rullar vinner över kvällens som
     globalThis.fetch = realFetch;
   }
 });
+
+// ---------------------------------------------------------------------------
+// Veckosvepet 28 dec 2026 (Flyg + Hämta + färjor).
+// ---------------------------------------------------------------------------
+import { avinorBoard } from '../lib/avinor.mjs';
+import { localMinus } from '../lib/gateTime.mjs';
+
+test('flyg: 20:00 med "Ny tid 08:30" är nästa morgon och sent, inte 11 h tidigt', () => {
+  const f = normalizeFlight(swedavia('2026-12-28T19:00:00Z', 'Ny tid 08:30'), 'departures');
+  assert.equal(f.expectedAt, '2026-12-29T08:30');
+  assert.equal(f.status, 'delayed');
+});
+
+test('Avinor: ett flyg som landat 45 min sent är fortfarande sent', () => {
+  const xml = `<airport name="OSL"><flights lastUpdate="2026-12-28T09:00:00Z">
+    <flight uniqueId="1"><airline>SK</airline><flight_id>SK1467</flight_id><dom_int>S</dom_int>
+      <schedule_time>2026-12-28T09:00:00Z</schedule_time><arr_dep>A</arr_dep><airport>ARN</airport>
+      <status code="A" time="2026-12-28T09:45:00Z"/></flight></flights></airport>`;
+  const [f] = avinorBoard(xml, 'arrivals', '2026-12-28T10:50', { airports: new Map(), airlines: new Map() });
+  assert.equal(f.status, 'delayed');
+  assert.equal(f.delayMinutes, 45);
+});
+
+test('gate: "senast vid säkerhetskontrollen" över natten till sommartid är en tid som finns', () => {
+  assert.equal(localMinus('2027-03-28T03:40', 60), '2027-03-28T01:40');
+  assert.equal(localMinus('2026-12-28T00:20', 60), '2026-12-27T23:20');
+});
+
+test('flyg: Swedavia 200 med fel för en dag och Avinor 200 med underhållssida blir inte tomma tavlor', async () => {
+  const { onRequest } = await import('../functions/api/trafik.js');
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes('avinor')) return new Response('<html><body>Vedlikehold</body></html>', { status: 200 });
+    return new Response(JSON.stringify({ error: 'Internal' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  try {
+    const later = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+    const sw = await onRequest({ request: new Request(`https://alltiditid.se/api/trafik?action=flights&airport=ARN&direction=departures&date=${later}`), env: { SWEDAVIA_FLIGHTINFO_KEY: 'k' }, waitUntil() {} });
+    assert.notEqual(sw.status, 200);
+    const av = await onRequest({ request: new Request('https://alltiditid.se/api/trafik?action=flights&airport=OSL&direction=departures'), env: {}, waitUntil() {} });
+    assert.notEqual(av.status, 200);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

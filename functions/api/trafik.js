@@ -4651,6 +4651,8 @@ async function handleFlights(url, env, context) {
     const fetched = await Promise.all(
       toFetch.map((date) => swedaviaGet(`/flightinfo/v2/${airport.iata}/${direction}/${date}`, key))
     );
+    // Ett svar utan flyglista (200 med fel) cachas inte som morgondagens tavla.
+    if (!fetched.every(swedaviaHasFlights)) throw new Error('Swedavia svarade utan flyglista');
     for (let i = 1; i < toFetch.length; i++) {
       await cachePut(
         dayKey(toFetch[i]),
@@ -4713,6 +4715,11 @@ async function handleFlights(url, env, context) {
  * och delas mellan dagarna.
  */
 
+/** Har Swedavias svar en flyglista (även tom)? Ett 200 med bara ett fel har det inte. */
+function swedaviaHasFlights(body) {
+  return Boolean(body && typeof body === 'object' && Array.isArray(pickField(body, 'Flights')));
+}
+
 async function swedaviaDate(airport, direction, date, key, env, context) {
   const k = cacheKeyFor('flyg-utc', airport.iata, direction, date);
   const hit = await cacheGet(k);
@@ -4728,6 +4735,8 @@ async function swedaviaDate(airport, direction, date, key, env, context) {
   try {
     if (!(await allowCall(env, 'swedavia-flightdays', FLIGHT_DAY_CALLS_PER_DAY))) throw new Error('kvot');
     body = await swedaviaGet(`/flightinfo/v2/${airport.iata}/${direction}/${date}`, key);
+    // 200 med ett fel i (ingen Flights-lista) sparas inte som en dag utan flyg (buggpanelen 28 dec 2026).
+    if (!swedaviaHasFlights(body)) throw new Error('Swedavia svarade utan flyglista');
   } catch (err) {
     // Gränsen nådd eller Swedavia svarar inte: visa det senast hämtade svaret (upp till ett dygn).
     const saved = await cacheGet(savedKey);
@@ -4861,6 +4870,10 @@ async function handleAvinorFlights(airport, direction, context) {
     await markFailed(failName, context, AVINOR_CACHE_SECONDS);
     return staleOr(staleKey, { error: 'Kunde inte hämta flygen från Avinor just nu.' }, 502);
   }
+  // 200 utan flygflöde (underhållssida): den sparade tavlan gäller, skrivs inte över med en tom.
+  if (!/<flights\b/i.test(String(xml || ''))) {
+    return staleOr(staleKey, { error: 'Flygtiderna gick inte att läsa just nu.' }, 502);
+  }
   const body = {
     airport: airport.iata,
     airportName: airport.name,
@@ -4896,6 +4909,7 @@ async function handleAvinorDay(airport, direction, day, context) {
         avinorText(`${AVINOR_FLIGHTS}?airport=${airport.iata}&direction=${direction === 'arrivals' ? 'A' : 'D'}&TimeFrom=1&TimeTo=${AVINOR_WEEK_HOURS}`),
         avinorNames(context),
       ]);
+      if (!/<flights\b/i.test(String(xml || ''))) throw new Error('Avinor svarade utan flygflöde');
       body = { flights: avinorBoard(xml, direction, swedishDateTime(new Date().toISOString()), names), updatedAt: new Date().toISOString() };
     } catch {
       return jsonResponse({ error: 'Kunde inte hämta flygen från Avinor just nu.' }, 502);
@@ -6075,6 +6089,9 @@ async function fetchStationMessages(key, context) {
  * GET action=ferryroad&harbor=<id>: kamerabild, vägväder och störningar vid ett färjeläge.
  * Allt kommer ur listor för hela landet, så antalet anrop beror inte på antalet användare.
  */
+/** Kamerabild och vägväder vid färjeläget som är äldre än så här visas inte. */
+const FERRY_ROAD_MAX_AGE_MS = 3 * 3600_000;
+
 async function handleFerryRoad(url, env, context) {
   const harbor = String(url.searchParams.get('harbor') || '').replace(/^fv:/, '');
   if (!/^\d{1,9}$/.test(harbor)) return jsonResponse({ error: 'Okänt färjeläge.' }, 400);
@@ -6083,8 +6100,14 @@ async function handleFerryRoad(url, env, context) {
   const route = routeForHarbor(await fetchFerryRouteLines(key, context), harbor);
   if (!route) return jsonResponse({ camera: null, weather: null, events: [] }, 200, { 'Cache-Control': 'public, max-age=300' });
   const [cameras, weather, events] = await Promise.all([fetchCameras(key, context), fetchRoadWeather(key, context), fetchRoadEvents(key, context)]);
-  const camera = nearestTo(route.line, cameras, CAMERA_MAX_M);
-  const station = nearestTo(route.line, weather, WEATHER_MAX_M);
+  // Gamla bilder och mätningar (en kamera som stått still i en vecka) visas inte som aktuella
+  // (buggpanelen 28 dec 2026). Utan tid räknas de som färska.
+  const fresh = (x) => {
+    const t = Date.parse(x && x.at);
+    return !Number.isFinite(t) || Date.now() - t <= FERRY_ROAD_MAX_AGE_MS;
+  };
+  const camera = nearestTo(route.line, (cameras || []).filter(fresh), CAMERA_MAX_M);
+  const station = nearestTo(route.line, (weather || []).filter(fresh), WEATHER_MAX_M);
   return jsonResponse(
     {
       route: route.name,

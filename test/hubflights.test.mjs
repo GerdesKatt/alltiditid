@@ -59,7 +59,8 @@ test('flyg med mellanlandning syns på båda orterna, med sträckans egen flygti
   assert.deepEqual(times('LYC', 'arrivals', out), [['HP752', '10:20', 'timetable'], ['HP422', '10:30', 'estimated']]);
   assert.deepEqual(times('VHM', 'arrivals', out), [['HP422', '11:10', 'estimated'], ['HP772', '14:30', 'estimated']]);
   assert.deepEqual(times('AJR', 'arrivals', out), [['HP782', '10:10', 'estimated'], ['HP772', '15:30', 'estimated']]);
-  assert.deepEqual(times('HMV', 'arrivals', out), [['HP752', '11:20', 'timetable']]);
+  // Hemavans tidtabell gällde till 20 dec 2026: efter det räknad tid, inte "enligt tidtabellen".
+  assert.deepEqual(times('HMV', 'arrivals', out), [['HP752', '11:20', 'estimated']]);
   assert.deepEqual(board('LYC', 'arrivals', out)[0].via, undefined);
   assert.deepEqual(board('HMV', 'arrivals', out)[0].via, ['Lycksele']);
 });

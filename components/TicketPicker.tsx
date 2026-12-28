@@ -121,22 +121,20 @@ export default function TicketPicker({ goal, onAnchor, near = null }: Props) {
           setAlight(alightFor(stops, goal, b));
           setAlightTouched(false);
         } else {
-          // Flygtavlan visar bara dagens flyg. En annan dag: tiden från biljetten.
-          if (date !== today) {
-            setError(t('Flygtavlan visar bara dagens flyg. Skriv avgångstiden från biljetten.', 'The flight board only shows today. Type the departure time from your ticket.'));
-            setManual(true);
-            return;
-          }
-          const res = await fetch(`/api/trafik?action=flights&airport=${airport}&direction=departures`);
+          // En annan dag: tavlan för den dagen (API:t tar date=), så att flyget följs live
+          // med gate och landning (buggpanelen 28 dec 2026).
+          const res = await fetch(`/api/trafik?action=flights&airport=${airport}&direction=departures${date !== today ? `&date=${date}` : ''}`);
           const data = await res.json();
           if (!active) return;
           const want = foldSearch(parsed.number);
           const hit = Array.isArray(data.flights)
-            ? (data.flights as Flight[]).find((f) => foldSearch(f.flightId) === want || (f.codeshare || []).some((c) => foldSearch(c) === want))
+            ? (data.flights as Flight[]).find(
+                (f) => String(f.scheduledAt || '').slice(0, 10) === date && (foldSearch(f.flightId) === want || (f.codeshare || []).some((c) => foldSearch(c) === want))
+              )
             : null;
           if (!hit) {
             const name = SWEDISH_AIRPORTS.find((a) => a.iata === airport)?.short || airport;
-            setError(t(`Hittade inte ${parsed.number} från ${name} i dag. Fel flygplats? Annars skriv tiden från biljetten.`, `Could not find ${parsed.number} from ${name} today. Wrong airport? Otherwise type the time from your ticket.`));
+            setError(t(`Hittade inte ${parsed.number} från ${name}${date === today ? ' i dag' : ' den dagen'}. Fel flygplats? Annars skriv tiden från biljetten.`, `Could not find ${parsed.number} from ${name}${date === today ? ' today' : ' that day'}. Wrong airport? Otherwise type the time from your ticket.`));
             setManual(true);
             return;
           }
