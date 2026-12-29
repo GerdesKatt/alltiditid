@@ -102,3 +102,14 @@ test('Gabriella på dockning 4–20/4 2027: bara Viking Cinderella varannan dag'
   assert.deepEqual(sailsOn('arr', '2027-04-21'), ['Gabriella']);
   assert.deepEqual(sailsOn('dep', '2027-04-21'), ['Gabriella']);
 });
+
+test('Finnlines trettondagen 2027: ingen dagtur från Nådendal, kvällsturerna går', () => {
+  const fl = (dir, time) => SAILINGS.find((s) => s.route?.startsWith('fl-') && s.dir === dir && s.time === time);
+  assert.equal(runsOn(fl('arr', '17:45'), '2027-01-06'), false, 'dagturen från Nådendal 10.00 är inställd');
+  assert.equal(runsOn(fl('arr', '17:45'), '2027-01-07'), true);
+  assert.equal(runsOn(fl('arr', '06:15'), '2027-01-06'), true, 'kvällsturen 5/1 går igen');
+  assert.equal(runsOn(fl('arr', '06:15'), '2027-01-05'), false);
+  assert.equal(runsOn(fl('dep', '21:45'), '2027-01-06'), true);
+  assert.equal(runsOn(fl('dep', '10:45'), '2027-01-06'), false);
+  assert.equal(runsOn(fl('dep', '10:45'), '2027-01-07'), true);
+});
