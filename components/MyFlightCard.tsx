@@ -277,7 +277,10 @@ export default function MyFlightCard({ saved, now, onRemove }: { saved: MyFlight
         </>
       ) : (
         <p style={{ margin: '10px 0 0', fontSize: 'var(--fs-2)', color: colors.textDim }}>
-          {missing
+          {missing && now > (parseStockholm(saved.expectedAt || saved.scheduledAt) ?? Infinity)
+            ? // Tavlan tar bort flyget 15 min efter avgång; kortet ligger kvar några timmar (buggpanelen 28 dec 2026).
+              t('Har lyft. Trevlig resa.', 'Departed. Have a good flight.')
+            : missing
             ? t('Flyget syns inte på tavlan just nu. Det visas igen när Swedavia har det.', "The flight isn't on the board right now. It will show again once Swedavia lists it.")
             : t('Hämtar flyget…', 'Loading the flight…')}
         </p>
